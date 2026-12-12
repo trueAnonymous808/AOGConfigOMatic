@@ -45,7 +45,7 @@ have no published source that could be found, so there is no modified version of
     `udpPassthrough`): there the configuration tool or the user owns the receiver.
   - port search (`common/AogGnssPorts.h`): when the position receiver is not found on its usual port, it is looked
     for on the other serial ports the firmware leaves free or knows, each at each speed (up to about a minute):
-    Keya: Serial7, Serial2, Serial5, Serial1, Serial3; AIO v4: Serial7, Serial2, Serial1, Serial3; AIO v2.5:
+    Keya: Serial7, Serial2, Serial1, Serial3; AIO v4: Serial7, Serial2, Serial1, Serial3; AIO v2.5:
     Serial7, Serial2, Serial3 (this replaces its old Serial2 / Serial7 swap); CANBUS All-In-One: Serial7, Serial2,
     Serial3; CANBUS CommonRail: Serial3, Serial7. Only on the usual port does it ask; on the others it listens until
     a receiver is heard. RTCM alone is never taken for a receiver there (a correction radio may be wired there). The

@@ -22,7 +22,7 @@ namespace AogGnssPorts
 {
     static const uint8_t MaxPorts = 6;
     static const int EepMark = 300, EepPort = 301;   // after the firmwares' own settings, which end below 100
-    static const uint8_t Mark = 0xA7;
+    static const uint8_t Mark = 0xA8;   // 0xA7: Keya's port list had Serial5 then (other numbering)
     static const uint32_t HeadingAliveMs = 3000;
 
     static AogGnssAutoBaud* baud1 = nullptr;

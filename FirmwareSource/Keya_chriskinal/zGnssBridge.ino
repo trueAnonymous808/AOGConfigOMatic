@@ -28,10 +28,11 @@ void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Seri
 
 // Port search (added, AogGnssPorts.h): when the position receiver is not on Serial7 (a board wired another way than
 // the AiO), it is looked for on the other serial ports this firmware leaves free or knows. Not Serial4 (16/17: Wire1),
-// Serial6 (24/25: pin 24 is the pressure sensor, A10) or Serial8 (34/35: pin 34 is the work switch). On all but
-// Serial7 the search only listens (Serial1 = pins 0/1 is CAN2 on the AiO board).
-HardwareSerial* const gpsPorts[] = { &Serial7, &Serial2, &Serial5, &Serial1, &Serial3 };
-const char* const gpsPortNames[] = { "Serial7", "Serial2", "Serial5", "Serial1", "Serial3" };
+// Serial6 (24/25: pin 24 is the pressure sensor, A10), Serial8 (34/35: pin 34 is the work switch) or Serial5 (20/21:
+// wired to the IMU socket on the AiO board, for the BNO085 in RVC mode - driving its TX pin may disturb the I2C IMU).
+// On all but Serial7 the search only listens (Serial1 = pins 0/1 is CAN2 on the AiO board).
+HardwareSerial* const gpsPorts[] = { &Serial7, &Serial2, &Serial1, &Serial3 };
+const char* const gpsPortNames[] = { "Serial7", "Serial2", "Serial1", "Serial3" };
 bool rtkRadioFree() { return AogGnssPorts::radioFree(); }   // the radio input, unless the receiver is on its port
 
 void gnssBridgeSend(const uint8_t* data, size_t len)
