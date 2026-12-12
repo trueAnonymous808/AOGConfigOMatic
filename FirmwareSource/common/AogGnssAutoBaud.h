@@ -12,7 +12,9 @@
 //    no GGA, also gets what AgOpenGPS needs: GGA and VTG on this port at 10 Hz, RTCM 3 corrections taken in;
 //  - optionally (setPorts) the receiver is searched on other serial ports too, for boards wired another way: each
 //    port at each speed, the firmware's own port first. Only on the first port does it ask; on the others it only
-//    listens (they may be wired to something else) until a receiver is heard there.
+//    listens (they may be wired to something else) until a receiver is heard there. A receiver that was there
+//    (or the port the firmware saved) is looked for only on its own port for HomeOnlyMs: a short silence (settings
+//    saved, receiver restarted, unplugged for a moment) never takes the search to the other ports.
 //
 // Header only, no Arduino dependencies: the firmware gives it functions to restart the port at a speed, to write
 // to the receiver, to log and (with setPorts) to switch to another port. Feed it every byte received on the current
@@ -44,6 +46,7 @@ public:
     static const uint32_t SettleMs = 300;     // the settings go out at the old speed before the port changes
     static const uint32_t VerifyMs = 2500;    // at the new speed: valid data must come by then
     static const uint32_t NoGgaMs = 5000;     // valid data but no GGA this long: set the output up
+    static const uint32_t HomeOnlyMs = 60000; // a receiver that was on a port: only that port searched this long
     static const uint8_t MaxSpeeds = 8;
 
     void begin(uint32_t targetBaud, bool setUpOutput, BeginFn beginFn, WriteFn writeFn, LogFn logFn, uint32_t nowMs)
@@ -79,6 +82,7 @@ public:
         if (index >= portCount_ || index == portIndex_ || !switchPort(index)) return;
         port(target_);
         lock(nowMs, StartMs);
+        homeKnown_ = true;   // the receiver was here last time
     }
 
     // every byte the receiver sends
@@ -178,6 +182,10 @@ private:
     uint32_t seenValid_ = 0, seenGga_ = 0;
     uint32_t foundBaud_ = 0;
     uint8_t failedSwitches_ = 0;
+    bool homeKnown_ = false;      // the receiver was on the current port (or it is the saved one)
+    bool missing_ = false;        // no receiver since missingSince_
+    uint32_t missingSince_ = 0;
+    uint8_t sweepPorts_ = 1;      // ports this search goes through: 1 = only the one it began on
     bool outputDone_ = false;
     Kind kind_ = KindUnknown;
 
@@ -245,7 +253,7 @@ private:
         say("GNSS: no receiver found, trying again later at", target_);
         if (!switchPort(firstPort_)) switchPort(0);
         port(target_);
-        lock(now, RestMs);
+        lock(now, sweepPorts_ < portCount_ ? LostMs : RestMs);   // its own port only: again soon
     }
 
     // ---- states ----
@@ -268,6 +276,8 @@ private:
             seenValid_ = valid_;
             lastValidMs_ = now;
             lostAfter_ = LostMs;   // something is connected after all
+            homeKnown_ = true;
+            missing_ = false;
         }
         if (gga_ != seenGga_)
         {
@@ -281,6 +291,8 @@ private:
             kind_ = KindUnknown;
             failedSwitches_ = 0;
             firstPort_ = portIndex_;
+            if (!missing_) { missing_ = true; missingSince_ = lastValidMs_; }
+            sweepPorts_ = homeKnown_ && now - missingSince_ < HomeOnlyMs ? 1 : portCount_;
             probe(now, 0);
             return;
         }
@@ -298,7 +310,7 @@ private:
 
     void probe(uint32_t now, uint16_t step)
     {
-        const uint16_t total = (uint16_t)speedCount_ * portCount_;
+        const uint16_t total = (uint16_t)speedCount_ * sweepPorts_;
         while (!switchPort(portAt(step)))
         {
             step = (uint16_t)((step / speedCount_ + 1) * speedCount_);   // that port is busy: the next one
@@ -341,7 +353,7 @@ private:
         }
         if (now - since_ < DwellMs) return;
 
-        if (step_ + 1 < (uint16_t)speedCount_ * portCount_)
+        if (step_ + 1 < (uint16_t)speedCount_ * sweepPorts_)
         {
             probe(now, step_ + 1);
             return;

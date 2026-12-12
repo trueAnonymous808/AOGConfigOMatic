@@ -431,6 +431,62 @@ int main()
         CHECK(rx.baud == 460800);
     }
 
+    {
+        std::printf("ports: receiver silent for 40 s (settings saved, unplugged): only its own port searched, found again\n");
+        Receiver r; r.port = 2; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        uint32_t t = 10;
+        for (; t <= 120000; t += 10) step(a, t);
+        CHECK(a.port() == 2);
+        rx.connected = false;
+        bool left = false;
+        for (; t <= 160000; t += 10) { step(a, t); if (curPort != 2) left = true; }
+        rx.connected = true;
+        for (; t <= 200000; t += 10) { step(a, t); if (curPort != 2) left = true; }
+        CHECK(!left);
+        CHECK(a.port() == 2);
+        CHECK(!a.searching());
+    }
+    {
+        std::printf("ports: started on the saved port, receiver not there yet: that port only for a minute\n");
+        Receiver r; r.port = 2; r.rateMs = 100; r.connected = false;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        a.startOn(2, 0);
+        bool left = false;
+        uint32_t t = 10;
+        for (; t <= 55000; t += 10) { step(a, t); if (curPort != 2) left = true; }
+        CHECK(!left);
+        rx.connected = true;
+        for (; t <= 90000; t += 10) step(a, t);
+        CHECK(a.port() == 2);
+        CHECK(!a.searching());
+    }
+    {
+        std::printf("ports: receiver moved to another port for good: other ports searched after a minute\n");
+        Receiver r; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        uint32_t t = 10;
+        for (; t <= 30000; t += 10) step(a, t);
+        rx.port = 3;
+        uint32_t movedAt = t;
+        bool earlyElsewhere = false;
+        for (; t <= movedAt + 55000; t += 10) { step(a, t); if (curPort != 0) earlyElsewhere = true; }
+        CHECK(!earlyElsewhere);
+        for (; t <= movedAt + 240000; t += 10) step(a, t);
+        CHECK(a.port() == 3);
+        CHECK(!a.searching());
+        CHECK(writesElsewhere == 0);
+    }
+
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

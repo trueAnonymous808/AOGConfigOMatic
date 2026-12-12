@@ -51,7 +51,9 @@ have no published source that could be found, so there is no modified version of
     a receiver is heard. RTCM alone is never taken for a receiver there (a correction radio may be wired there). The
     heading receiver's port is skipped while a heading receiver sends there; found on it, the heading receiver is
     looked for on the usual GPS port instead. Found on the radio's port, the radio input stops. The port it was
-    found on is kept in EEPROM (bytes 300-301), so the next start begins there without a search. The USB serial log
+    found on is kept in EEPROM (bytes 300-301), so the next start begins there without a search. A receiver that
+    was on a port (or the saved one) is looked for only on that port for the first minute of a silence (settings
+    saved, receiver restarted, unplugged for a moment); only then on the other ports. The USB serial log
     says where it was found.
   Host tests with a simulated receiver: `tests\run-tests.ps1` (needs a host g++, e.g. MSYS2).
 - `zGnssBridge.ino` in each sketch: the glue. Bytes for the position receiver come on the NTRIP port 2233 as before;
