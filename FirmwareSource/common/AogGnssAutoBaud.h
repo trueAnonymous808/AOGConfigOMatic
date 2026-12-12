@@ -31,8 +31,9 @@ public:
     typedef void (*BeginFn)(uint32_t baud);
     typedef void (*WriteFn)(const uint8_t* data, size_t len);
     typedef void (*LogFn)(const char* text, uint32_t value);
-    // makes port index the current one (begin / write / feed are about it from now on); 0 is the firmware's own
-    typedef void (*PortFn)(uint8_t port);
+    // makes port index the current one (begin / write / feed are about it from now on); 0 is the firmware's own;
+    // false: that port cannot be used now (another receiver is on it), the search goes on to the next
+    typedef bool (*PortFn)(uint8_t port);
 
     enum Kind { KindUnknown = 0, KindUblox = 1, KindUnicore = 2 };
 
@@ -71,6 +72,15 @@ public:
         portFn_ = portFn;
     }
 
+    // after setPorts: start on the port the receiver was found on last time (the firmware keeps it), at the
+    // firmware's speed. A search starts from the port the receiver was on, so the usual one comes first.
+    void startOn(uint8_t index, uint32_t nowMs)
+    {
+        if (index >= portCount_ || index == portIndex_ || !switchPort(index)) return;
+        port(target_);
+        lock(nowMs, StartMs);
+    }
+
     // every byte the receiver sends
     void feed(uint8_t b)
     {
@@ -100,6 +110,7 @@ public:
     uint8_t port() const { return portIndex_; }
     Kind kind() const { return kind_; }
     uint32_t validItems() const { return valid_; }
+    uint32_t ggaItems() const { return gga_; }
 
     // ---- for the tests and the firmware's own use ----
 
@@ -158,7 +169,8 @@ private:
     State state_ = Locked;
     uint32_t baud_ = 0;
     uint8_t portIndex_ = 0;
-    uint16_t step_ = 0;           // the search goes through port x speed: step = port * speedCount_ + speed
+    uint8_t firstPort_ = 0;       // where the search began: the port the receiver was on
+    uint16_t step_ = 0;           // the search goes through port x speed, from firstPort_ on
     uint32_t since_ = 0;          // when the current state began
     uint32_t lostAfter_ = LostMs;
     uint32_t lastValidMs_ = 0;
@@ -170,7 +182,8 @@ private:
     Kind kind_ = KindUnknown;
 
     // what the scanner counted
-    uint32_t valid_ = 0, gga_ = 0, answers_ = 0;
+    uint32_t valid_ = 0, gga_ = 0, answers_ = 0, own_ = 0;
+    uint32_t seenOwn_ = 0;
 
     Scan scan_ = ScanIdle;
     // text line
@@ -214,12 +227,25 @@ private:
         if (begin_) begin_(baud);
     }
 
-    void switchPort(uint8_t index)
+    // false: the firmware cannot give that port now (another receiver is on it); nothing changed then
+    bool switchPort(uint8_t index)
     {
-        if (index == portIndex_) return;
+        if (index == portIndex_) return true;
+        if (portFn_ && !portFn_(index)) return false;
         portIndex_ = index;
-        if (portFn_) portFn_(index);
         scan_ = ScanIdle;   // a part line / frame of the other port means nothing here
+        return true;
+    }
+
+    uint8_t portAt(uint16_t step) const { return (uint8_t)((firstPort_ + step / speedCount_) % portCount_); }
+
+    // nothing anywhere: back to the port it was on, at the firmware's speed; look again later
+    void giveUp(uint32_t now)
+    {
+        say("GNSS: no receiver found, trying again later at", target_);
+        if (!switchPort(firstPort_)) switchPort(0);
+        port(target_);
+        lock(now, RestMs);
     }
 
     // ---- states ----
@@ -254,6 +280,7 @@ private:
             say("GNSS: no valid data, searching the receiver's speed", baud_);
             kind_ = KindUnknown;
             failedSwitches_ = 0;
+            firstPort_ = portIndex_;
             probe(now, 0);
             return;
         }
@@ -271,12 +298,18 @@ private:
 
     void probe(uint32_t now, uint16_t step)
     {
+        const uint16_t total = (uint16_t)speedCount_ * portCount_;
+        while (!switchPort(portAt(step)))
+        {
+            step = (uint16_t)((step / speedCount_ + 1) * speedCount_);   // that port is busy: the next one
+            if (step >= total) { giveUp(now); return; }
+        }
         state_ = Probing;
         step_ = step;
         since_ = now;
-        switchPort((uint8_t)(step / speedCount_));
         port(speeds_[step % speedCount_]);
         seenValid_ = valid_;
+        seenOwn_ = own_;
         answers_ = 0;
         // other ports may be wired to something else: there it only listens
         if (portIndex_ != 0) return;
@@ -288,7 +321,8 @@ private:
 
     void pollProbing(uint32_t now)
     {
-        bool found = valid_ - seenValid_ >= 2 || answers_ > 0;
+        // on another port RTCM alone is not enough: a correction radio may be wired there
+        bool found = portIndex_ == 0 ? (valid_ - seenValid_ >= 2 || answers_ > 0) : own_ - seenOwn_ >= 2;
         if (found)
         {
             foundBaud_ = baud_;
@@ -312,11 +346,7 @@ private:
             probe(now, step_ + 1);
             return;
         }
-        // nothing anywhere: back to the firmware's own port and speed, look again later
-        say("GNSS: no receiver found, trying again later at", target_);
-        switchPort(0);
-        port(target_);
-        lock(now, RestMs);
+        giveUp(now);
     }
 
     void pollSettling(uint32_t now)
@@ -391,6 +421,7 @@ private:
     void good()
     {
         valid_++;
+        own_++;      // what only a receiver sends (NMEA, Unicore, UBX)
     }
 
     void idle(uint8_t b)
@@ -569,7 +600,7 @@ private:
         if (k == 0)
         {
             scan_ = ScanIdle;
-            good();
+            valid_++;   // RTCM: valid, but a correction radio sends it too, so not taken as a receiver on another port
         }
     }
 };

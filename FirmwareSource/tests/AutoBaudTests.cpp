@@ -43,7 +43,9 @@ static uint8_t rnd()
 }
 
 static void onBegin(uint32_t b) { portBaud = b; portBauds[curPort] = b; }
-static void onPort(uint8_t p) { curPort = p; portBaud = portBauds[p]; portSwitches++; }
+static int busyPort = -1;   // a port the firmware refuses (another receiver is on it)
+static int radioPort = -1;   // a port with an RTK radio on it (115200)
+static bool onPort(uint8_t p) { if (p == busyPort) return false; curPort = p; portBaud = portBauds[p]; portSwitches++; return true; }
 static void onLog(const char*, uint32_t) {}
 
 static std::string nmea(const std::string& body)
@@ -141,6 +143,8 @@ static void step(AogGnssAutoBaud& a, uint32_t now)
         a.feed(portBaud == rx.baud ? b : rnd());   // a wrong speed: noise
     rx.pending.clear();
     if (!rx.connected && rnd() < 8) a.feed(rnd());   // an open line picks up a little noise
+    if (curPort == radioPort && now % 200 == 0)   // a correction radio: RTCM only
+        for (uint8_t b : { 0xD3, 0x00, 0x00, 0x47, 0xEA, 0x4B }) a.feed(portBaud == 115200 ? b : rnd());
     a.poll(now);
 }
 
@@ -151,6 +155,8 @@ static void reset(Receiver r)
     curPort = 0;
     for (uint32_t& p : portBauds) p = 460800;
     portSwitches = writesElsewhere = 0;
+    busyPort = -1;
+    radioPort = -1;
     sentText.clear();
     valsetKeys.clear();
     ubxSent = valsets = 0;
@@ -344,6 +350,85 @@ int main()
         for (; t <= 300000; t += 10) step(a, t);
         CHECK(a.port() == 0);
         CHECK(!a.searching());
+    }
+    {
+        std::printf("ports: started on the saved port (3rd, set up): no search at all\n");
+        Receiver r; r.port = 2; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        a.startOn(2, 0);
+        int switchesAtStart = portSwitches;
+        bool searched = false;
+        for (uint32_t t = 10; t <= 120000; t += 10) { step(a, t); if (a.searching()) searched = true; }
+        CHECK(!searched);
+        CHECK(switchesAtStart == 1);
+        CHECK(portSwitches == 1);
+        CHECK(a.port() == 2);
+        CHECK(writesElsewhere == 0);
+    }
+    {
+        std::printf("ports: saved port wrong (receiver back on the own port): found there\n");
+        Receiver r; r.port = 0; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        a.startOn(3, 0);
+        for (uint32_t t = 10; t <= 200000; t += 10) step(a, t);
+        CHECK(a.port() == 0);
+        CHECK(!a.searching());
+    }
+    {
+        std::printf("ports: a saved port out of range (blank EEPROM) is ignored\n");
+        Receiver r; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        a.startOn(255, 0);
+        CHECK(a.port() == 0);
+        CHECK(portSwitches == 0);
+    }
+    {
+        std::printf("ports: an RTK radio on another port (RTCM only) is not taken for the receiver\n");
+        Receiver r; r.port = 3; r.baud = 38400; r.rateMs = 1000;
+        reset(r);
+        radioPort = 1;
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        run(a, true, 150);
+        CHECK(a.port() == 3);
+        CHECK(rx.baud == 460800);
+        CHECK(writesElsewhere == 0);
+    }
+    {
+        std::printf("ports: only a radio there, nothing else: never stays on the radio's port\n");
+        Receiver r; r.connected = false;
+        reset(r);
+        radioPort = 1;
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        bool locked1 = false;
+        for (uint32_t t = 10; t <= 400000; t += 10) { step(a, t); if (!a.searching() && a.port() == 1) locked1 = true; }
+        CHECK(!locked1);
+        CHECK(writesElsewhere == 0);
+    }
+    {
+        std::printf("ports: a port the firmware refuses (heading receiver on it) is skipped\n");
+        Receiver r; r.port = 3; r.baud = 115200; r.rateMs = 1000;
+        reset(r);
+        busyPort = 1;
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        bool on1 = false;
+        for (uint32_t t = 10; t <= 150000; t += 10) { step(a, t); if (curPort == 1) on1 = true; }
+        CHECK(!on1);
+        CHECK(a.port() == 3);
+        CHECK(rx.baud == 460800);
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

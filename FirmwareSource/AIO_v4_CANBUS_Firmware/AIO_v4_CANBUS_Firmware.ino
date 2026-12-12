@@ -12,6 +12,7 @@
 #include "AogNetUpdate.h"    // added: firmware update over Ethernet
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to the GPS mode's speed
+#include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
 AogImuSummary imuSummary;
 
 // This code is for Tony/CommonRail's board, but it can also be used with the AIO

@@ -8,6 +8,7 @@
 #include "AogNetUpdate.h"    // added: firmware update over Ethernet
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
+#include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
 AogImuSummary imuSummary;
 #define FIRMWARE_NAME "Keya (OTA & RawGNSS)"
 #include <Wire.h>

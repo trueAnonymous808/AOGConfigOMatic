@@ -22,6 +22,13 @@ void gpsBaudLog1(const char* text, uint32_t value) { Serial.print("GPS1 "); Seri
 bool gnssBaudSearching() { return gpsBaud1.searching(); }   // corrections wait while the speed is searched
 void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
 
+// Port search (added, AogGnssPorts.h): when the position receiver is not on Serial7 (a board wired another way than
+// the AiO), it is looked for on Serial2 (the heading receiver's, while none sends there), Serial1 (pins 0/1, CAN2 on the
+// AiO board: only listened to) and Serial3 (the radio's: RTCM alone is never taken for a receiver). Not Serial4
+// (16/17: Wire1), Serial5 (the serial IMU), Serial6 (pin 24: pressure sensor) or Serial8 (pin 34: work switch).
+HardwareSerial* const gpsPorts[] = { &Serial7, &Serial2, &Serial1, &Serial3 };
+const char* const gpsPortNames[] = { "Serial7", "Serial2", "Serial1", "Serial3" };
+
 void gnssBridgeSend(const uint8_t* data, size_t len)
 {
     Eth_udpPAOGI.beginPacket(Eth_ipDestination, portDestination);
@@ -95,6 +102,8 @@ void gnssBridgeSetup()
     gnss2.begin(2, false, gnssBridgeSend, nullptr, nullptr);
     gpsBaud1.begin(baudGPS, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
     gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
+    AogGnssPorts::setup(gpsBaud1, &gpsBaud2, SerialGPS, &SerialGPS2, &SerialRTK, baudRTK, gpsPorts, gpsPortNames,
+                        sizeof(gpsPorts) / sizeof(gpsPorts[0]));
     netUpdate.begin("AIO v4 (OTA & RawGNSS), " __DATE__);
     if (Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
     {
@@ -119,12 +128,13 @@ void gnssBridgeFeed2(uint8_t b)
 void gnssBridgeReceive()
 {
     gpsBaud1.poll(millis());
-    gpsBaud2.poll(millis());
+    AogGnssPorts::poll();
+    if (AogGnssPorts::gps2Free()) gpsBaud2.poll(millis());
     gnssBridgeDualWatch();
     netUpdate.poll();
     unsigned int len = Eth_udpGps2Cmd.parsePacket();
     if (len == 0) return;
     if (len > serial_buffer_size) len = serial_buffer_size;
     Eth_udpGps2Cmd.read(Eth_GPS2_packetBuffer, len);
-    SerialGPS2->write(Eth_GPS2_packetBuffer, len);
+    if (AogGnssPorts::gps2Free()) SerialGPS2->write(Eth_GPS2_packetBuffer, len);
 }

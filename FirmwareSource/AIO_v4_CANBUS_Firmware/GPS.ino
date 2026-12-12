@@ -1,11 +1,15 @@
 
 #ifdef isAllInOneBoard
-#define GPS Serial7
-#define GPS_Dual Serial2
+// added: GPS and GPS_Dual are pointers now, so the port search (AogGnssPorts.h) can move them; the names stay
+HardwareSerial* gpsPort = &Serial7;
+HardwareSerial* gpsDualPort = &Serial2;
+#define GPS (*gpsPort)
+#define GPS_Dual (*gpsDualPort)
 #define GPS_RTK Serial3
 #define RTK_Baud 115200
 #else
-#define GPS Serial3
+HardwareSerial* gpsPort = &Serial3;   // added: a pointer, as above
+#define GPS (*gpsPort)
 #define GPS_RTK Serial7
 #define RTK_Baud 115200
 #endif // isAllInOneBoard
@@ -135,7 +139,7 @@ void Panda_GPS()
     gnssBridgeReceive();               // commands for the heading receiver via UDP
 
  #ifdef isAllInOneBoard
-    while (GPS_Dual.available())
+    while (AogGnssPorts::gps2Free() && GPS_Dual.available())   // added: not while the position receiver is on its port
     {
         uint8_t incoming_char = GPS_Dual.read();
         gnssBridgeFeed2(incoming_char);   // the heading receiver's answers to AgIO
@@ -288,7 +292,7 @@ void Forward_Ntrip()
     }
 
 //Check for Radio RTK
-    if (GPS_RTK.available())
+    if (AogGnssPorts::radioFree() && GPS_RTK.available())   // added: not when the position receiver is on the radio port
     {
         uint8_t c = GPS_RTK.read();
         if (!gnssBaudSearching()) GPS.write(c);   // added: not while the receiver's speed is searched

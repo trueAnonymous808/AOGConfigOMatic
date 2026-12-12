@@ -15,8 +15,8 @@ char Eth_GPS2_packetBuffer[serial_buffer_size];
 
 // Receiver speed search (added, AogGnssAutoBaud.h): each receiver is found at whatever speed it is set to and set to
 // baudGPS; the position receiver also gets GGA / VTG at 10 Hz when it does not send them. Not while a port is passed
-// through to USB (the configuration utility owns the receiver then), and the GPS port swap of the T4.0 boards waits
-// while the position receiver's speed is searched (SerialGPS / SerialGPS2 are whichever ports they point to).
+// through to USB (the configuration utility owns the receiver then). SerialGPS / SerialGPS2 are whichever ports
+// they point to.
 AogGnssAutoBaud gpsBaud1, gpsBaud2;
 void gpsBaud1Begin(uint32_t baud) { SerialGPS->begin(baud); }
 void gpsBaud2Begin(uint32_t baud) { SerialGPS2->begin(baud); }
@@ -25,6 +25,14 @@ void gpsBaud2Write(const uint8_t* data, size_t len) { SerialGPS2->write(data, le
 void gpsBaudLog1(const char* text, uint32_t value) { Serial.print("GPS1 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
 void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
 bool gnssBaudSearching() { return gpsBaud1.searching(); }
+
+// Port search (added, AogGnssPorts.h): when the position receiver is not on Serial7, it is looked for on Serial2 (the
+// heading receiver's, while none sends there; the T4.0 / Basic Panda boards have the GPS there) and Serial3 (the
+// radio's: RTCM alone is never taken for a receiver). This replaces the old Serial2 / Serial7 swap. Not Serial4
+// (16/17: Wire1), Serial6 (pin 24: pressure sensor) or Serial8 (pin 34: work switch); not Serial1 / Serial5 either,
+// their use on these boards is not known.
+HardwareSerial* const gpsPorts[] = { &Serial7, &Serial2, &Serial3 };
+const char* const gpsPortNames[] = { "Serial7", "Serial2", "Serial3" };
 
 void gnssBridgeSend(const uint8_t* data, size_t len)
 {
@@ -93,6 +101,8 @@ void gnssBridgeSetup()
     gnss2.begin(2, false, gnssBridgeSend, nullptr, nullptr);
     gpsBaud1.begin(baudGPS, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
     gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
+    AogGnssPorts::setup(gpsBaud1, &gpsBaud2, SerialGPS, &SerialGPS2, &SerialRTK, baudRTK, gpsPorts, gpsPortNames,
+                        sizeof(gpsPorts) / sizeof(gpsPorts[0]));
 #ifdef ARDUINO_TEENSY41
     if (Ethernet_running) netUpdate.begin("AIO v2.5 (OTA & RawGNSS), " __DATE__);
     if (Ethernet_running && Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
@@ -118,8 +128,12 @@ void gnssBridgeFeed2(uint8_t b)
 // commands from AgIO for the heading receiver
 void gnssBridgeReceive()
 {
-    if (!passThroughGPS) gpsBaud1.poll(millis());
-    if (!passThroughGPS2) gpsBaud2.poll(millis());
+    if (!passThroughGPS && !passThroughGPS2)
+    {
+        gpsBaud1.poll(millis());
+        AogGnssPorts::poll();
+    }
+    if (!passThroughGPS2 && AogGnssPorts::gps2Free()) gpsBaud2.poll(millis());
     gnssBridgeDualWatch();
 #ifdef ARDUINO_TEENSY41
     // parsePacket() blocks when Ethernet is not running
@@ -129,6 +143,6 @@ void gnssBridgeReceive()
     if (len == 0) return;
     if (len > serial_buffer_size) len = serial_buffer_size;
     Eth_udpGps2Cmd.read(Eth_GPS2_packetBuffer, len);
-    SerialGPS2->write(Eth_GPS2_packetBuffer, len);
+    if (AogGnssPorts::gps2Free()) SerialGPS2->write(Eth_GPS2_packetBuffer, len);
 #endif
 }

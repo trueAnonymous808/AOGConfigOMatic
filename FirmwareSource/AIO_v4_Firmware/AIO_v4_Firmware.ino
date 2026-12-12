@@ -28,6 +28,7 @@
 #include "AogNetUpdate.h"    // added: firmware update over Ethernet
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
+#include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
 AogImuSummary imuSummary;
 
 /************************* User Settings *************************/
@@ -285,7 +286,7 @@ void loop()
     }
 
     // Check for RTK via Radio
-    if (SerialRTK.available())
+    if (AogGnssPorts::radioFree() && SerialRTK.available())   // added: not when the position receiver is on the radio port
     {
         uint8_t c = SerialRTK.read();
         if (!gnssBaudSearching()) SerialGPS->write(c);   // added: not while the receiver's speed is searched
@@ -330,7 +331,7 @@ void loop()
     }
 
     // If anything comes in SerialGPS2 RelPos data
-    if (SerialGPS2->available())
+    if (AogGnssPorts::gps2Free() && SerialGPS2->available())   // added: not while the position receiver is on its port
     {
         uint8_t incoming_char = SerialGPS2->read();  //Read RELPOSNED from F9P
         gnssBridgeFeed2(incoming_char);              // the heading receiver's answers to AgIO

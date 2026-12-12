@@ -28,6 +28,19 @@ void gpsBaud2Write(const uint8_t* data, size_t len) { GPS_Dual.write(data, len);
 void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
 #endif
 
+// Port search (added, AogGnssPorts.h): when the position receiver is not on its usual port, it is looked for on the
+// other ports this firmware knows: All-In-One: Serial2 (the heading receiver's, while none sends there) and Serial3
+// (the radio's: RTCM alone is never taken for a receiver). Not Serial1 (pins 0/1: CAN2, the ISO bus), Serial5 (the
+// serial IMU), Serial6 (pin 24: engage LED), Serial8 (pin 34: work switch) or Serial4 (16/17: not known).
+// CommonRail board: Serial7 (the radio's) only; Serial2 is the switches there (pins 7 / 8).
+#ifdef isAllInOneBoard
+HardwareSerial* const gpsPorts[] = { &Serial7, &Serial2, &Serial3 };
+const char* const gpsPortNames[] = { "Serial7", "Serial2", "Serial3" };
+#else
+HardwareSerial* const gpsPorts[] = { &Serial3, &Serial7 };
+const char* const gpsPortNames[] = { "Serial3", "Serial7" };
+#endif
+
 void gnssBridgeSend(const uint8_t* data, size_t len)
 {
     Udp.beginPacket(ipDestination, AOGPort);
@@ -104,6 +117,13 @@ void gnssBridgeSetup()
 #ifdef isAllInOneBoard
     gpsBaud2.begin(gpsSpeed, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
 #endif
+#ifdef isAllInOneBoard
+    AogGnssPorts::setup(gpsBaud1, &gpsBaud2, gpsPort, &gpsDualPort, &GPS_RTK, RTK_Baud, gpsPorts, gpsPortNames,
+                        sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+#else
+    AogGnssPorts::setup(gpsBaud1, nullptr, gpsPort, nullptr, &GPS_RTK, RTK_Baud, gpsPorts, gpsPortNames,
+                        sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+#endif
     netUpdate.begin("CANBUS All-In-One (OTA & RawGNSS), " __DATE__);
 #ifdef isAllInOneBoard
     if (Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
@@ -130,8 +150,9 @@ void gnssBridgeFeed2(uint8_t b)
 void gnssBridgeReceive()
 {
     gpsBaud1.poll(millis());
+    AogGnssPorts::poll();
 #ifdef isAllInOneBoard
-    gpsBaud2.poll(millis());
+    if (AogGnssPorts::gps2Free()) gpsBaud2.poll(millis());
 #endif
     gnssBridgeDualWatch();
     netUpdate.poll();
@@ -140,6 +161,6 @@ void gnssBridgeReceive()
     if (len == 0) return;
     if (len > sizeof(Eth_GPS2_packetBuffer)) len = sizeof(Eth_GPS2_packetBuffer);
     Eth_udpGps2Cmd.read(Eth_GPS2_packetBuffer, len);
-    GPS_Dual.write(Eth_GPS2_packetBuffer, len);
+    if (AogGnssPorts::gps2Free()) GPS_Dual.write(Eth_GPS2_packetBuffer, len);
 #endif
 }

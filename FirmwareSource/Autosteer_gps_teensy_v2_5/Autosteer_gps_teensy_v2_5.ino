@@ -29,6 +29,8 @@
 #include "AogNetUpdate.h"    // added: firmware update over Ethernet
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
+#include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+const bool legacyPortSwap = false;   // added: the old Serial2 / Serial7 swap, replaced by the port search
 AogImuSummary imuSummary;
 
 /************************* User Settings *************************/
@@ -353,7 +355,9 @@ void setup()
 
 void loop()
 {
-    if (GGA_Available == false && !passThroughGPS && !passThroughGPS2 && !gnssBaudSearching())   // added: not while its speed is searched
+    // added: the port search (AogGnssPorts.h) finds the receiver on Serial2 as on any other port and moves the heading
+    // receiver over, so this swap is off (both at once would fight over the ports)
+    if (legacyPortSwap && GGA_Available == false && !passThroughGPS && !passThroughGPS2 && !gnssBaudSearching())
     {
         if (systick_millis_count - PortSwapTime >= 10000)
         {
@@ -596,7 +600,7 @@ void loop()
     gnssBridgeReceive();   // commands for the heading receiver via UDP
 
     // Check for RTK Radio
-    if (SerialRTK.available())
+    if (AogGnssPorts::radioFree() && SerialRTK.available())   // added: not when the position receiver is on the radio port
     {
         uint8_t c = SerialRTK.read();
         if (!gnssBaudSearching()) SerialGPS->write(c);   // added: not while the receiver's speed is searched
@@ -611,7 +615,7 @@ void loop()
     }
 
     // If anything comes in SerialGPS2 RelPos data
-    if (SerialGPS2->available())
+    if (AogGnssPorts::gps2Free() && SerialGPS2->available())   // added: not while the position receiver is on its port
     {
         uint8_t incoming_char = SerialGPS2->read();  //Read RELPOSNED from F9P
         gnssBridgeFeed2(incoming_char);              // the heading receiver's answers to AgIO
