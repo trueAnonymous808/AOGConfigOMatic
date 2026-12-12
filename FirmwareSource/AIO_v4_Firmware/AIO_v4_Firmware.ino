@@ -27,6 +27,7 @@
 #include "AogGnssBridge.h"   // added: raw GNSS to AgIO, receiver commands both ways, UM982 HPR
 #include "AogNetUpdate.h"    // added: firmware update over Ethernet
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
+#include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
 AogImuSummary imuSummary;
 
 /************************* User Settings *************************/
@@ -286,7 +287,8 @@ void loop()
     // Check for RTK via Radio
     if (SerialRTK.available())
     {
-        SerialGPS->write(SerialRTK.read());
+        uint8_t c = SerialRTK.read();
+        if (!gnssBaudSearching()) SerialGPS->write(c);   // added: not while the receiver's speed is searched
     }
 
     // Check for DHCP messages via UDP
@@ -313,7 +315,7 @@ void loop()
     {
         if (packetLength > serial_buffer_size) packetLength = serial_buffer_size;
         Eth_udpNtrip.read(Eth_NTRIP_packetBuffer, packetLength);
-        SerialGPS->write(Eth_NTRIP_packetBuffer, packetLength);
+        if (!gnssBaudSearching()) SerialGPS->write(Eth_NTRIP_packetBuffer, packetLength);   // added: not while the receiver's speed is searched
     }
 
     // Commands for the heading receiver via UDP

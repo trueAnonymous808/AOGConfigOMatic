@@ -14,6 +14,20 @@ EthernetUDP Eth_udpGps2Cmd;               // In port 2234: bytes for the heading
 const unsigned int AOGGps2CmdPort = 2234;
 char Eth_GPS2_packetBuffer[512];
 
+// Receiver speed search (added, AogGnssAutoBaud.h): each receiver is found at whatever speed it is set to and set to
+// the speed of the GPS mode (3: 115200, 4: 460800); the position receiver also gets GGA / VTG at 10 Hz when it does
+// not send them. Only in the Panda / dual modes (polled from Panda_GPS): the forwarding modes are left alone.
+AogGnssAutoBaud gpsBaud1, gpsBaud2;
+void gpsBaud1Begin(uint32_t baud) { GPS.begin(baud); }
+void gpsBaud1Write(const uint8_t* data, size_t len) { GPS.write(data, len); }
+void gpsBaudLog1(const char* text, uint32_t value) { Serial.print("GPS1 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
+bool gnssBaudSearching() { return gpsBaud1.searching(); }   // corrections wait while the speed is searched
+#ifdef isAllInOneBoard
+void gpsBaud2Begin(uint32_t baud) { GPS_Dual.begin(baud); }
+void gpsBaud2Write(const uint8_t* data, size_t len) { GPS_Dual.write(data, len); }
+void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
+#endif
+
 void gnssBridgeSend(const uint8_t* data, size_t len)
 {
     Udp.beginPacket(ipDestination, AOGPort);
@@ -85,6 +99,11 @@ void gnssBridgeSetup()
 {
     gnss1.begin(1, true, gnssBridgeSend, gnssBridgeText1, gnssBridgeHpr);
     gnss2.begin(2, false, gnssBridgeSend, nullptr, nullptr);
+    uint32_t gpsSpeed = (gpsMode == 1 || gpsMode == 3) ? 115200 : 460800;   // as GPS_setup opened the ports
+    gpsBaud1.begin(gpsSpeed, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
+#ifdef isAllInOneBoard
+    gpsBaud2.begin(gpsSpeed, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
+#endif
     netUpdate.begin("CANBUS All-In-One (OTA & RawGNSS), " __DATE__);
 #ifdef isAllInOneBoard
     if (Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
@@ -97,17 +116,23 @@ void gnssBridgeSetup()
 
 void gnssBridgeFeed1(uint8_t b)
 {
+    gpsBaud1.feed(b);
     gnss1.feed(b);
 }
 
 void gnssBridgeFeed2(uint8_t b)
 {
+    gpsBaud2.feed(b);
     gnss2.feed(b);
 }
 
 // commands from AgIO for the heading receiver
 void gnssBridgeReceive()
 {
+    gpsBaud1.poll(millis());
+#ifdef isAllInOneBoard
+    gpsBaud2.poll(millis());
+#endif
     gnssBridgeDualWatch();
     netUpdate.poll();
 #ifdef isAllInOneBoard

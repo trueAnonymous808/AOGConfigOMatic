@@ -14,6 +14,18 @@ EthernetUDP Eth_udpGps2Cmd;               // In port 2234: bytes for the heading
 const unsigned int AOGGps2CmdPort = 2234;
 char Eth_GPS2_packetBuffer[512];
 
+// Receiver speed search (added, AogGnssAutoBaud.h): each receiver is found at whatever speed it is set to and set to
+// baudGPS (at any time, not only at start as um982Autoconfig does); the position receiver also gets GGA / VTG at
+// 10 Hz when it does not send them. Not in udpPassthrough (the receiver sends KSXT only then).
+AogGnssAutoBaud gpsBaud1, gpsBaud2;
+void gpsBaud1Begin(uint32_t baud) { SerialGPS->begin(baud); }
+void gpsBaud2Begin(uint32_t baud) { SerialGPS2->begin(baud); }
+void gpsBaud1Write(const uint8_t* data, size_t len) { SerialGPS->write(data, len); }
+void gpsBaud2Write(const uint8_t* data, size_t len) { SerialGPS2->write(data, len); }
+void gpsBaudLog1(const char* text, uint32_t value) { Serial.print("GPS1 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
+bool gnssBaudSearching() { return gpsBaud1.searching(); }   // corrections wait while the speed is searched
+void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
+
 void gnssBridgeSend(const uint8_t* data, size_t len)
 {
     if (!Ethernet_running) return;
@@ -88,6 +100,8 @@ void gnssBridgeSetup()
     gnss2.begin(2, false, gnssBridgeSend, nullptr, nullptr, gnssBridgeRelPos);
     SerialGPS2->begin(baudGPS);
     SerialGPS2->addMemoryForRead(GPS2bridgeRx, sizeof(GPS2bridgeRx));
+    gpsBaud1.begin(baudGPS, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
+    gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
     if (Ethernet_running)
     {
         netUpdate.begin(FIRMWARE_NAME ", " __DATE__);
@@ -101,14 +115,22 @@ void gnssBridgeSetup()
 
 void gnssBridgeFeed1(uint8_t b)
 {
+    gpsBaud1.feed(b);
     gnss1.feed(b);
 }
 
 void gnssBridgeReceive()
 {
+    if (!udpPassthrough) gpsBaud1.poll(millis());
+    gpsBaud2.poll(millis());
+
     // the heading F9P, when there is one
     for (int n = 0; n < 512 && SerialGPS2->available(); n++)
-        gnss2.feed(SerialGPS2->read());
+    {
+        uint8_t b = SerialGPS2->read();
+        gpsBaud2.feed(b);
+        gnss2.feed(b);
+    }
 
     // parsePacket() blocks when Ethernet is not running
     if (!Ethernet_running) return;

@@ -284,13 +284,14 @@ void Forward_Ntrip()
         //Serial.write(NtripData, sizeof(NtripData)); 
         //Serial.write(10);
         //Serial.println("Ntrip Forwarded");
-        GPS.write(NtripData, NtripSize); 
+        if (!gnssBaudSearching()) GPS.write(NtripData, NtripSize);   // added: not while the receiver's speed is searched
     }
 
 //Check for Radio RTK
     if (GPS_RTK.available())
     {
-        GPS.write(GPS_RTK.read());
+        uint8_t c = GPS_RTK.read();
+        if (!gnssBaudSearching()) GPS.write(c);   // added: not while the receiver's speed is searched
     }
 }
     

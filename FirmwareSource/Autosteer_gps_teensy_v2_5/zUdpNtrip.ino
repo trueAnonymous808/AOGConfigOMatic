@@ -12,7 +12,7 @@ void udpNtrip()
   if (packetLength > 0)
   {
     Eth_udpNtrip.read(Eth_NTRIP_packetBuffer, packetLength);
-    SerialGPS->write(Eth_NTRIP_packetBuffer, packetLength);
+    if (!gnssBaudSearching()) SerialGPS->write(Eth_NTRIP_packetBuffer, packetLength);   // added: not while the receiver's speed is searched
   }
  #endif
 }

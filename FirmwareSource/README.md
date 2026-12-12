@@ -30,6 +30,21 @@ have no published source that could be found, so there is no modified version of
   received into the upper half of the flash (0x60400000) while the program runs on, checked (CRC-32, Teensy 4 boot
   header) and only then copied over the program from RAM, after which the Teensy restarts. Power lost during that
   copy (a few seconds) leaves the Teensy to be programmed over USB again; its bootloader is a separate chip.
+- `common/AogGnssAutoBaud.h` finds each receiver (position and heading) at whatever speed it is set to:
+  - while valid data comes (NMEA / Unicore lines with a good checksum, UBX or RTCM 3 frames with a good checksum)
+    nothing is touched; after power on it waits 10 s (a UM982 is slow to start), later 3 s without valid data;
+  - then it listens at 460800, 115200, 38400, 9600, 230400, 921600, 57600 and 19200 baud in turn (1.5 s each),
+    asking at each who is there (u-blox UBX-MON-VER poll, Unicore `VERSIONA`; each kind ignores the other's);
+  - found at another speed: the receiver is set to the firmware's speed (u-blox `CFG-VALSET` to RAM, BBR and
+    flash; Unicore `CONFIG COM1` + `SAVECONFIG`), the port follows and it is checked. A receiver that does not take
+    the setting is used at its own speed;
+  - the position receiver, when found at another speed or when it sends valid data but no GGA, also gets what
+    AgOpenGPS needs: GGA and VTG on that port at 10 Hz and RTCM 3 corrections taken in (once per start);
+  - nothing found: back to the firmware's speed, a new search every 15 s;
+  - not in the pass-through / forwarding modes (v2.5 USB pass-through, CANBUS GPS forwarding, Keya
+    `udpPassthrough`): there the configuration tool or the user owns the receiver. In v2.5 the T4.0 GPS port swap
+    waits while the position receiver's speed is searched.
+  Host tests with a simulated receiver: `tests\run-tests.ps1` (needs a host g++, e.g. MSYS2).
 - `zGnssBridge.ino` in each sketch: the glue. Bytes for the position receiver come on the NTRIP port 2233 as before;
   for the heading receiver (GPS2, dual F9P) on UDP port 2234.
 - The position receiver's serial receive buffer is 8 KB (raw measurements make the stream several times larger),
@@ -51,7 +66,7 @@ roll field, or the pitch when the roll field is 0. **Not tried on a tractor yet*
 
 ## Building
 
-The shared parts (`common/AogGnssBridge.h`, `common/AogNetUpdate.h`) are kept only in `common/`; `build.ps1`
+The shared parts (`common/AogGnssBridge.h`, `common/AogNetUpdate.h`, `common/AogImuSummary.h`, `common/AogGnssAutoBaud.h`) are kept only in `common/`; `build.ps1`
 copies them into each sketch before it builds (open a sketch in the Arduino IDE after one `build.ps1` run, or copy
 them by hand).
 

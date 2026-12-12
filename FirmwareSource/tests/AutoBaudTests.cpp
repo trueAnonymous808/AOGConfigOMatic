@@ -1,0 +1,268 @@
+// Host tests of common/AogGnssAutoBaud.h against a simulated receiver (u-blox or Unicore) on a serial line.
+//   tests\run-tests.ps1   (needs a host g++, e.g. MSYS2 ucrt64)
+
+#include "../common/AogGnssAutoBaud.h"
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+static int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::printf("  FAILED line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
+
+// ---- a receiver on the other end of the line ----
+
+struct Receiver
+{
+    bool connected = true;
+    bool ublox = true;            // false: Unicore UM982
+    uint32_t baud = 460800;
+    bool gga = true;              // GGA/VTG on its port
+    bool rawOnly = false;         // sends RXM-RAWX frames (u-blox) / RTCM (Unicore)
+    bool takesBaud = true;        // false: ignores a speed change
+    int rateMs = 1000;
+    bool saved = false;
+    std::vector<uint8_t> pending; // answers waiting to go out
+};
+
+static Receiver rx;
+static uint32_t portBaud = 460800;
+static std::vector<std::string> sentText;
+static int ubxSent = 0, valsets = 0;
+static std::vector<uint32_t> valsetKeys;
+static uint32_t seed = 12345;
+
+static uint8_t rnd()
+{
+    seed = seed * 1103515245u + 12345u;
+    return (uint8_t)(seed >> 16);
+}
+
+static void onBegin(uint32_t b) { portBaud = b; }
+static void onLog(const char*, uint32_t) {}
+
+static std::string nmea(const std::string& body)
+{
+    uint8_t x = 0;
+    for (char c : body) x ^= (uint8_t)c;
+    char t[8];
+    std::snprintf(t, sizeof t, "*%02X\r\n", x);
+    return "$" + body + t;
+}
+
+static void queue(const std::vector<uint8_t>& d) { rx.pending.insert(rx.pending.end(), d.begin(), d.end()); }
+static void queue(const std::string& s) { queue(std::vector<uint8_t>(s.begin(), s.end())); }
+
+static std::vector<uint8_t> ubx(uint8_t cls, uint8_t id, std::vector<uint8_t> payload)
+{
+    std::vector<uint8_t> f(payload.size() + 8);
+    f.resize(AogGnssAutoBaud::ubxFrame(f.data(), cls, id, payload.data(), payload.size()));
+    return f;
+}
+
+// what the receiver makes of bytes written to it (only at its own speed)
+static void onWrite(const uint8_t* d, size_t n)
+{
+    std::vector<uint8_t> b(d, d + n);
+    if (n >= 8 && d[0] == 0xB5 && d[1] == 0x62) ubxSent++;
+    else sentText.push_back(std::string(d, d + n));
+    if (!rx.connected || portBaud != rx.baud) return;
+
+    if (rx.ublox && n >= 8 && d[0] == 0xB5 && d[1] == 0x62)
+    {
+        uint8_t cls = d[2], id = d[3];
+        size_t len = d[4] | (d[5] << 8);
+        if (cls == 0x0A && id == 0x04)
+        {
+            std::vector<uint8_t> p(40 + 30, 0);
+            std::string mod = "MOD=ZED-F9P";
+            std::copy(mod.begin(), mod.end(), p.begin() + 40);
+            queue(ubx(0x0A, 0x04, p));
+        }
+        if (cls == 0x06 && id == 0x8A)
+        {
+            valsets++;
+            uint32_t newBaud = 0;
+            size_t i = 6 + 4;
+            while (i + 4 <= 6 + len)
+            {
+                uint32_t key = d[i] | (d[i + 1] << 8) | (d[i + 2] << 16) | ((uint32_t)d[i + 3] << 24);
+                i += 4;
+                int size = (int)((key >> 28) & 7) == 4 ? 4 : (int)((key >> 28) & 7) == 3 ? 2 : 1;
+                uint32_t v = 0;
+                for (int k = 0; k < size; k++) v |= (uint32_t)d[i + k] << (8 * k);
+                i += size;
+                valsetKeys.push_back(key);
+                if (key == 0x40520001) newBaud = v;
+                if (key == 0x209100BB) rx.gga = v != 0;
+                if (key == 0x30210001) rx.rateMs = (int)v;
+            }
+            queue(ubx(0x05, 0x01, { 0x06, 0x8A }));
+            if (newBaud && rx.takesBaud) { rx.baud = newBaud; rx.pending.clear(); }
+            rx.saved = true;
+        }
+        return;
+    }
+    if (!rx.ublox)
+    {
+        std::string s(d, d + n);
+        if (s.find("VERSIONA") != std::string::npos)
+        {
+            queue(nmea("command,VERSIONA,response: OK"));
+            queue("#VERSIONA,97,GPS,FINE,2190,1;\"UM982\",\"R4.10\"*1A2B3C4D\r\n");
+        }
+        if (s.find("GPGGA COM1") != std::string::npos) { rx.gga = true; rx.rateMs = 100; }
+        if (s.find("SAVECONFIG") != std::string::npos) rx.saved = true;
+        size_t c = s.find("CONFIG COM1 ");
+        if (c != std::string::npos && rx.takesBaud) { rx.baud = (uint32_t)std::atol(s.c_str() + c + 12); rx.pending.clear(); }
+    }
+}
+
+// one 10 ms step: what the receiver sends arrives (as garbage at a wrong speed), then the loop polls
+static void step(AogGnssAutoBaud& a, uint32_t now)
+{
+    if (rx.connected && now % rx.rateMs == 0)
+    {
+        if (rx.gga)
+        {
+            queue(nmea("GNGGA,123519,4807.038,N,01131.000,E,4,08,0.9,545.4,M,46.9,M,,"));
+            queue(nmea("GNVTG,054.7,T,034.4,M,005.5,N,010.2,K"));
+        }
+        if (rx.rawOnly) queue(rx.ublox ? ubx(0x02, 0x15, std::vector<uint8_t>(40, 7)) : std::vector<uint8_t>{ 0xD3, 0x00, 0x00, 0x47, 0xEA, 0x4B });
+    }
+    for (uint8_t b : rx.pending)
+        a.feed(portBaud == rx.baud ? b : rnd());   // a wrong speed: noise
+    rx.pending.clear();
+    if (!rx.connected && rnd() < 8) a.feed(rnd());   // an open line picks up a little noise
+    a.poll(now);
+}
+
+static void reset(Receiver r)
+{
+    rx = r;
+    portBaud = 460800;
+    sentText.clear();
+    valsetKeys.clear();
+    ubxSent = valsets = 0;
+}
+
+static void run(AogGnssAutoBaud& a, bool output, uint32_t seconds)
+{
+    a.begin(460800, output, onBegin, onWrite, onLog, 0);
+    for (uint32_t t = 10; t <= seconds * 1000; t += 10) step(a, t);
+}
+
+static bool has(uint32_t key)
+{
+    for (uint32_t k : valsetKeys) if (k == key) return true;
+    return false;
+}
+
+int main()
+{
+    {
+        std::printf("set up receiver at the firmware's speed: left alone\n");
+        Receiver r; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        run(a, true, 120);
+        CHECK(!a.searching());
+        CHECK(a.baud() == 460800);
+        CHECK(ubxSent == 0);
+        CHECK(sentText.empty());
+    }
+    {
+        std::printf("fresh F9P (38400, 1 Hz): found, set to 460800 and 10 Hz\n");
+        Receiver r; r.baud = 38400; r.rateMs = 1000;
+        reset(r);
+        AogGnssAutoBaud a;
+        run(a, true, 60);
+        CHECK(rx.baud == 460800);
+        CHECK(portBaud == 460800);
+        CHECK(!a.searching());
+        CHECK(a.kind() == AogGnssAutoBaud::KindUblox);
+        CHECK(rx.rateMs == 100);
+        CHECK(rx.saved);
+        CHECK(has(0x10730004));   // corrections taken in
+    }
+    {
+        std::printf("UM982 at 115200: found, set to 460800 and saved\n");
+        Receiver r; r.ublox = false; r.baud = 115200; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        run(a, true, 60);
+        CHECK(rx.baud == 460800);
+        CHECK(portBaud == 460800);
+        CHECK(a.kind() == AogGnssAutoBaud::KindUnicore);
+        CHECK(rx.saved);
+    }
+    {
+        std::printf("F9P at 460800 sending raw data but no GGA: GGA switched on, speed kept\n");
+        Receiver r; r.gga = false; r.rawOnly = true; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        run(a, true, 60);
+        CHECK(rx.gga);
+        CHECK(rx.baud == 460800);
+        CHECK(valsets == 1);
+    }
+    {
+        std::printf("heading F9P (no output set-up) at 38400: only its speed changed\n");
+        Receiver r; r.baud = 38400; r.gga = false; r.rawOnly = true; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        run(a, false, 60);
+        CHECK(rx.baud == 460800);
+        CHECK(!rx.gga);
+        CHECK(!has(0x209100BB));
+        CHECK(!a.searching());
+    }
+    {
+        std::printf("receiver that keeps its speed (115200): worked with at 115200\n");
+        Receiver r; r.baud = 115200; r.takesBaud = false; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        run(a, true, 90);
+        CHECK(rx.baud == 115200);
+        CHECK(portBaud == 115200);
+        CHECK(!a.searching());
+    }
+    {
+        std::printf("receiver re-set to 9600 while running: found again\n");
+        Receiver r; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        uint32_t t = 10;
+        for (; t <= 20000; t += 10) step(a, t);
+        rx.baud = 9600;
+        for (; t <= 80000; t += 10) step(a, t);
+        CHECK(rx.baud == 460800);
+        CHECK(portBaud == 460800);
+        CHECK(!a.searching());
+    }
+    {
+        std::printf("nothing connected: keeps coming back to 460800, no harm\n");
+        Receiver r; r.connected = false;
+        reset(r);
+        AogGnssAutoBaud a;
+        run(a, true, 300);
+        CHECK(a.validItems() == 0);
+        // most of the time at the firmware's own speed
+        int at = 0, all = 0;
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        for (uint32_t t = 10; t <= 300000; t += 10) { step(a, t); all++; if (portBaud == 460800) at++; }
+        CHECK(at * 2 > all);
+    }
+    {
+        std::printf("noise is never taken for a receiver\n");
+        AogGnssAutoBaud a;
+        reset(Receiver());
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        for (int i = 0; i < 2000000; i++) a.feed(rnd());
+        CHECK(a.validItems() <= 1);
+    }
+
+    std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
+    return failures ? 1 : 0;
+}

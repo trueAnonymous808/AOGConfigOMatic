@@ -7,6 +7,7 @@
 #include "AogGnssBridge.h"   // added: raw GNSS to AgIO, receiver commands both ways
 #include "AogNetUpdate.h"    // added: firmware update over Ethernet
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
+#include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
 AogImuSummary imuSummary;
 #define FIRMWARE_NAME "Keya (OTA & RawGNSS)"
 #include <Wire.h>
@@ -574,7 +575,8 @@ void loop()
   // Check for RTK Radio
   if (SerialRTK.available())
   {
-    SerialGPS->write(SerialRTK.read());
+    uint8_t c = SerialRTK.read();
+    if (!gnssBaudSearching()) SerialGPS->write(c);   // added: not while the receiver's speed is searched
   }
 
   // If both dual messages are ready, send to AgOpen

@@ -46,15 +46,19 @@ foreach ($f in $firmwares) {
     Copy-Item (Join-Path $here 'common\AogGnssBridge.h') $sketchDir -Force
     Copy-Item (Join-Path $here 'common\AogNetUpdate.h') $sketchDir -Force
     Copy-Item (Join-Path $here 'common\AogImuSummary.h') $sketchDir -Force
+    Copy-Item (Join-Path $here 'common\AogGnssAutoBaud.h') $sketchDir -Force
 
     $dir = Join-Path $build $f.Sketch
     try {
-        & $ArduinoCli compile --fqbn teensy:avr:teensy41 --output-dir $dir $sketchDir
+        # compiler warnings come on stderr: Windows PowerShell 5.1 would stop on them with 'Stop'; the exit code decides
+        $ErrorActionPreference = 'Continue'
+        & $ArduinoCli compile --fqbn teensy:avr:teensy41 --output-dir $dir $sketchDir 2>&1 | ForEach-Object { "$_" }
         $built = $LASTEXITCODE -eq 0
+        $ErrorActionPreference = 'Stop'
     }
     finally {
         # the copies go again: the shared parts live only in common/
-        if (-not $f.From) { Remove-Item (Join-Path $sketchDir 'AogGnssBridge.h'), (Join-Path $sketchDir 'AogNetUpdate.h'), (Join-Path $sketchDir 'AogImuSummary.h') -ErrorAction SilentlyContinue }
+        if (-not $f.From) { Remove-Item (Join-Path $sketchDir 'AogGnssBridge.h'), (Join-Path $sketchDir 'AogNetUpdate.h'), (Join-Path $sketchDir 'AogImuSummary.h'), (Join-Path $sketchDir 'AogGnssAutoBaud.h') -ErrorAction SilentlyContinue }
     }
     if (-not $built) { throw "$($f.Sketch) did not build" }
     $target = Join-Path $out ($f.Out + '.hex')

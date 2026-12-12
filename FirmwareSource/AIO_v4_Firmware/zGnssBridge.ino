@@ -11,6 +11,17 @@ EthernetUDP Eth_udpGps2Cmd;               // In port 2234: bytes for the heading
 const unsigned int AOGGps2CmdPort = 2234;
 char Eth_GPS2_packetBuffer[serial_buffer_size];
 
+// Receiver speed search (added, AogGnssAutoBaud.h): each receiver is found at whatever speed it is set to and set to
+// baudGPS; the position receiver also gets GGA / VTG at 10 Hz when it does not send them.
+AogGnssAutoBaud gpsBaud1, gpsBaud2;
+void gpsBaud1Begin(uint32_t baud) { SerialGPS->begin(baud); }
+void gpsBaud2Begin(uint32_t baud) { SerialGPS2->begin(baud); }
+void gpsBaud1Write(const uint8_t* data, size_t len) { SerialGPS->write(data, len); }
+void gpsBaud2Write(const uint8_t* data, size_t len) { SerialGPS2->write(data, len); }
+void gpsBaudLog1(const char* text, uint32_t value) { Serial.print("GPS1 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
+bool gnssBaudSearching() { return gpsBaud1.searching(); }   // corrections wait while the speed is searched
+void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
+
 void gnssBridgeSend(const uint8_t* data, size_t len)
 {
     Eth_udpPAOGI.beginPacket(Eth_ipDestination, portDestination);
@@ -82,6 +93,8 @@ void gnssBridgeSetup()
 {
     gnss1.begin(1, true, gnssBridgeSend, gnssBridgeText1, gnssBridgeHpr);
     gnss2.begin(2, false, gnssBridgeSend, nullptr, nullptr);
+    gpsBaud1.begin(baudGPS, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
+    gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
     netUpdate.begin("AIO v4 (OTA & RawGNSS), " __DATE__);
     if (Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
     {
@@ -92,17 +105,21 @@ void gnssBridgeSetup()
 
 void gnssBridgeFeed1(uint8_t b)
 {
+    gpsBaud1.feed(b);
     gnss1.feed(b);
 }
 
 void gnssBridgeFeed2(uint8_t b)
 {
+    gpsBaud2.feed(b);
     gnss2.feed(b);
 }
 
 // commands from AgIO for the heading receiver
 void gnssBridgeReceive()
 {
+    gpsBaud1.poll(millis());
+    gpsBaud2.poll(millis());
     gnssBridgeDualWatch();
     netUpdate.poll();
     unsigned int len = Eth_udpGps2Cmd.parsePacket();

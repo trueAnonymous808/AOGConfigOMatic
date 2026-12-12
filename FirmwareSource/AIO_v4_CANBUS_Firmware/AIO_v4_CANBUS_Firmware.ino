@@ -11,6 +11,7 @@
 #include "AogGnssBridge.h"   // added: raw GNSS to AgIO, receiver commands both ways, UM982 HPR
 #include "AogNetUpdate.h"    // added: firmware update over Ethernet
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
+#include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to the GPS mode's speed
 AogImuSummary imuSummary;
 
 // This code is for Tony/CommonRail's board, but it can also be used with the AIO
