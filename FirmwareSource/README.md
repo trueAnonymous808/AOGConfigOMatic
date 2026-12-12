@@ -44,6 +44,11 @@ have no published source that could be found, so there is no modified version of
   - not in the pass-through / forwarding modes (v2.5 USB pass-through, CANBUS GPS forwarding, Keya
     `udpPassthrough`): there the configuration tool or the user owns the receiver. In v2.5 the T4.0 GPS port swap
     waits while the position receiver's speed is searched.
+  - Keya only: when the position receiver is not found on Serial7, it is looked for on the other serial ports the
+    firmware leaves free - Serial2, Serial5, Serial1, Serial3 - each at each speed (up to about a minute). There
+    it only listens until a receiver is heard (Serial1 is CAN2 on the AiO board). Never Serial4 (Wire1), Serial6
+    (pin 24: pressure sensor) or Serial8 (pin 34: work switch). Found on Serial2, the heading receiver is looked for
+    on Serial7; found on Serial3, the radio input stops. The USB serial log says where it was found.
   Host tests with a simulated receiver: `tests\run-tests.ps1` (needs a host g++, e.g. MSYS2).
 - `zGnssBridge.ino` in each sketch: the glue. Bytes for the position receiver come on the NTRIP port 2233 as before;
   for the heading receiver (GPS2, dual F9P) on UDP port 2234.

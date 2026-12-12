@@ -9,10 +9,14 @@
 //    flash; Unicore CONFIG COM1 + SAVECONFIG), the port follows, and it is checked there. If the receiver does not
 //    follow, the port stays at the receiver's own speed: it works either way;
 //  - for the position receiver (setUpOutput): a receiver found at another speed, or one that sends valid data but
-//    no GGA, also gets what AgOpenGPS needs: GGA and VTG on this port at 10 Hz, RTCM 3 corrections taken in.
+//    no GGA, also gets what AgOpenGPS needs: GGA and VTG on this port at 10 Hz, RTCM 3 corrections taken in;
+//  - optionally (setPorts) the receiver is searched on other serial ports too, for boards wired another way: each
+//    port at each speed, the firmware's own port first. Only on the first port does it ask; on the others it only
+//    listens (they may be wired to something else) until a receiver is heard there.
 //
 // Header only, no Arduino dependencies: the firmware gives it functions to restart the port at a speed, to write
-// to the receiver and to log. Feed it every received byte and poll it from the loop.
+// to the receiver, to log and (with setPorts) to switch to another port. Feed it every byte received on the current
+// port and poll it from the loop.
 //
 // GPL-3.0, as the firmware it is part of.
 
@@ -27,6 +31,8 @@ public:
     typedef void (*BeginFn)(uint32_t baud);
     typedef void (*WriteFn)(const uint8_t* data, size_t len);
     typedef void (*LogFn)(const char* text, uint32_t value);
+    // makes port index the current one (begin / write / feed are about it from now on); 0 is the firmware's own
+    typedef void (*PortFn)(uint8_t port);
 
     enum Kind { KindUnknown = 0, KindUblox = 1, KindUnicore = 2 };
 
@@ -54,7 +60,15 @@ public:
             if (usual[i] != target_) speeds_[speedCount_++] = usual[i];
 
         baud_ = target_;     // the firmware opened the port at its own speed already
+        portIndex_ = 0;
         lock(nowMs, StartMs);
+    }
+
+    // search on more ports than the firmware's own (index 0): count ports in all, switched by portFn
+    void setPorts(uint8_t count, PortFn portFn)
+    {
+        portCount_ = count < 1 ? 1 : count;
+        portFn_ = portFn;
     }
 
     // every byte the receiver sends
@@ -83,6 +97,7 @@ public:
 
     bool searching() const { return state_ != Locked; }
     uint32_t baud() const { return baud_; }
+    uint8_t port() const { return portIndex_; }
     Kind kind() const { return kind_; }
     uint32_t validItems() const { return valid_; }
 
@@ -137,10 +152,13 @@ private:
     bool setUpOutput_ = false;
     uint32_t speeds_[MaxSpeeds];
     uint8_t speedCount_ = 0;
+    PortFn portFn_ = nullptr;
+    uint8_t portCount_ = 1;
 
     State state_ = Locked;
     uint32_t baud_ = 0;
-    uint8_t speedIndex_ = 0;
+    uint8_t portIndex_ = 0;
+    uint16_t step_ = 0;           // the search goes through port x speed: step = port * speedCount_ + speed
     uint32_t since_ = 0;          // when the current state began
     uint32_t lostAfter_ = LostMs;
     uint32_t lastValidMs_ = 0;
@@ -196,6 +214,14 @@ private:
         if (begin_) begin_(baud);
     }
 
+    void switchPort(uint8_t index)
+    {
+        if (index == portIndex_) return;
+        portIndex_ = index;
+        if (portFn_) portFn_(index);
+        scan_ = ScanIdle;   // a part line / frame of the other port means nothing here
+    }
+
     // ---- states ----
 
     void lock(uint32_t now, uint32_t lostAfter)
@@ -243,14 +269,17 @@ private:
         }
     }
 
-    void probe(uint32_t now, uint8_t index)
+    void probe(uint32_t now, uint16_t step)
     {
         state_ = Probing;
-        speedIndex_ = index;
+        step_ = step;
         since_ = now;
-        port(speeds_[index]);
+        switchPort((uint8_t)(step / speedCount_));
+        port(speeds_[step % speedCount_]);
         seenValid_ = valid_;
         answers_ = 0;
+        // other ports may be wired to something else: there it only listens
+        if (portIndex_ != 0) return;
         // who is there: a u-blox answers MON-VER, a Unicore VERSIONA; each ignores the other's
         uint8_t f[8];
         send(f, ubxFrame(f, 0x0A, 0x04, nullptr, 0));
@@ -263,6 +292,7 @@ private:
         if (found)
         {
             foundBaud_ = baud_;
+            if (portIndex_ != 0) say("GNSS: receiver found on another serial port, number", portIndex_);
             say("GNSS: receiver found at", baud_);
             if (baud_ == target_)
             {
@@ -277,13 +307,14 @@ private:
         }
         if (now - since_ < DwellMs) return;
 
-        if (speedIndex_ + 1 < speedCount_)
+        if (step_ + 1 < (uint16_t)speedCount_ * portCount_)
         {
-            probe(now, speedIndex_ + 1);
+            probe(now, step_ + 1);
             return;
         }
-        // nothing anywhere: back to the firmware's speed, look again later
+        // nothing anywhere: back to the firmware's own port and speed, look again later
         say("GNSS: no receiver found, trying again later at", target_);
+        switchPort(0);
         port(target_);
         lock(now, RestMs);
     }

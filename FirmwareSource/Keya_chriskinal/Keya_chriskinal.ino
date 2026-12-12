@@ -573,7 +573,7 @@ void loop()
   gnssBridgeReceive();   // firmware update over Ethernet
 
   // Check for RTK Radio
-  if (SerialRTK.available())
+  if (rtkRadioFree() && SerialRTK.available())   // added: not when the position receiver is on the radio port
   {
     uint8_t c = SerialRTK.read();
     if (!gnssBaudSearching()) SerialGPS->write(c);   // added: not while the receiver's speed is searched

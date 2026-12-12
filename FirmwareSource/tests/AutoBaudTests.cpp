@@ -15,6 +15,7 @@ static int failures = 0;
 struct Receiver
 {
     bool connected = true;
+    uint8_t port = 0;             // which serial port of the Teensy it is wired to
     bool ublox = true;            // false: Unicore UM982
     uint32_t baud = 460800;
     bool gga = true;              // GGA/VTG on its port
@@ -26,7 +27,10 @@ struct Receiver
 };
 
 static Receiver rx;
-static uint32_t portBaud = 460800;
+static uint32_t portBaud = 460800;   // the current port's speed
+static uint8_t curPort = 0;
+static uint32_t portBauds[8];
+static int portSwitches = 0, writesElsewhere = 0;
 static std::vector<std::string> sentText;
 static int ubxSent = 0, valsets = 0;
 static std::vector<uint32_t> valsetKeys;
@@ -38,7 +42,8 @@ static uint8_t rnd()
     return (uint8_t)(seed >> 16);
 }
 
-static void onBegin(uint32_t b) { portBaud = b; }
+static void onBegin(uint32_t b) { portBaud = b; portBauds[curPort] = b; }
+static void onPort(uint8_t p) { curPort = p; portBaud = portBauds[p]; portSwitches++; }
 static void onLog(const char*, uint32_t) {}
 
 static std::string nmea(const std::string& body)
@@ -66,7 +71,8 @@ static void onWrite(const uint8_t* d, size_t n)
     std::vector<uint8_t> b(d, d + n);
     if (n >= 8 && d[0] == 0xB5 && d[1] == 0x62) ubxSent++;
     else sentText.push_back(std::string(d, d + n));
-    if (!rx.connected || portBaud != rx.baud) return;
+    if (curPort != 0 && curPort != rx.port) writesElsewhere++;   // written where something else may be wired
+    if (!rx.connected || curPort != rx.port || portBaud != rx.baud) return;
 
     if (rx.ublox && n >= 8 && d[0] == 0xB5 && d[1] == 0x62)
     {
@@ -130,6 +136,7 @@ static void step(AogGnssAutoBaud& a, uint32_t now)
         }
         if (rx.rawOnly) queue(rx.ublox ? ubx(0x02, 0x15, std::vector<uint8_t>(40, 7)) : std::vector<uint8_t>{ 0xD3, 0x00, 0x00, 0x47, 0xEA, 0x4B });
     }
+    if (curPort == rx.port)
     for (uint8_t b : rx.pending)
         a.feed(portBaud == rx.baud ? b : rnd());   // a wrong speed: noise
     rx.pending.clear();
@@ -141,6 +148,9 @@ static void reset(Receiver r)
 {
     rx = r;
     portBaud = 460800;
+    curPort = 0;
+    for (uint32_t& p : portBauds) p = 460800;
+    portSwitches = writesElsewhere = 0;
     sentText.clear();
     valsetKeys.clear();
     ubxSent = valsets = 0;
@@ -261,6 +271,79 @@ int main()
         a.begin(460800, true, onBegin, onWrite, onLog, 0);
         for (int i = 0; i < 2000000; i++) a.feed(rnd());
         CHECK(a.validItems() <= 1);
+    }
+
+    // ---- several serial ports (setPorts) ----
+    {
+        std::printf("ports: receiver on the firmware's own port: no other port is touched\n");
+        Receiver r; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        run(a, true, 120);
+        CHECK(portSwitches == 0);
+        CHECK(a.port() == 0);
+        CHECK(!a.searching());
+    }
+    {
+        std::printf("ports: fresh F9P wired to the 3rd port (38400): found there and set to 460800\n");
+        Receiver r; r.port = 2; r.baud = 38400; r.rateMs = 1000;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        run(a, true, 120);
+        CHECK(a.port() == 2);
+        CHECK(curPort == 2);
+        CHECK(rx.baud == 460800);
+        CHECK(portBaud == 460800);
+        CHECK(rx.rateMs == 100);
+        CHECK(!a.searching());
+        CHECK(writesElsewhere == 0);   // ports with something else on them only listened to
+    }
+    {
+        std::printf("ports: UM982 on the 2nd port at 115200: found and saved\n");
+        Receiver r; r.ublox = false; r.port = 1; r.baud = 115200; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        run(a, true, 120);
+        CHECK(a.port() == 1);
+        CHECK(rx.baud == 460800);
+        CHECK(rx.saved);
+        CHECK(writesElsewhere == 0);
+    }
+    {
+        std::printf("ports: nothing connected anywhere: back on the own port, nothing written elsewhere\n");
+        Receiver r; r.connected = false;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        uint32_t t = 10;
+        for (; t <= 200000; t += 10) step(a, t);
+        // run on until the search is over, then look
+        for (; t <= 400000 && a.searching(); t += 10) step(a, t);
+        CHECK(!a.searching());
+        CHECK(a.port() == 0);
+        CHECK(curPort == 0);
+        CHECK(portBaud == 460800);
+        CHECK(writesElsewhere == 0);
+        CHECK(portSwitches > 0);
+    }
+    {
+        std::printf("ports: receiver lost on another port later: searched for again from the own port\n");
+        Receiver r; r.port = 3; r.rateMs = 100;
+        reset(r);
+        AogGnssAutoBaud a;
+        a.setPorts(5, onPort);
+        a.begin(460800, true, onBegin, onWrite, onLog, 0);
+        uint32_t t = 10;
+        for (; t <= 120000; t += 10) step(a, t);
+        CHECK(a.port() == 3);
+        rx.port = 0;   // re-wired to the right port
+        for (; t <= 300000; t += 10) step(a, t);
+        CHECK(a.port() == 0);
+        CHECK(!a.searching());
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

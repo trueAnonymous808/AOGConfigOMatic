@@ -26,6 +26,37 @@ void gpsBaudLog1(const char* text, uint32_t value) { Serial.print("GPS1 "); Seri
 bool gnssBaudSearching() { return gpsBaud1.searching(); }   // corrections wait while the speed is searched
 void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Serial.print(text); Serial.print(' '); Serial.println(value); }
 
+// Port search (added): when the position receiver is not on Serial7 (a board wired another way than the AiO), it is
+// looked for on the other serial ports this firmware leaves free. Not Serial4 (16/17: Wire1), Serial6 (24/25: pin 24
+// is the pressure sensor, A10) or Serial8 (34/35: pin 34 is the work switch). On all but Serial7 the search only
+// listens (Serial1 = pins 0/1 is CAN2 on the AiO board). Found on Serial2, the heading receiver's port moves to
+// Serial7; found on Serial3, the radio input stops (the receiver is there instead).
+HardwareSerial* const gpsPorts[] = { &Serial7, &Serial2, &Serial5, &Serial1, &Serial3 };
+const char* const gpsPortNames = "0=Serial7 1=Serial2 2=Serial5 3=Serial1 4=Serial3";
+const uint8_t gpsPortCount = sizeof(gpsPorts) / sizeof(gpsPorts[0]);
+uint8_t gpsSpareRx[8192];   // receive buffer of Serial5 / Serial1 while the search (or the receiver) is there
+
+// a port the search leaves goes back to what it was
+void gpsPortRelease(HardwareSerial* p)
+{
+    if (p == SerialGPS2) p->begin(gpsBaud2.baud());   // the heading receiver's port, at its speed
+    else if (p == &Serial7) return;                    // the AiO's GPS port: the search sets its speed when back
+    else if (p == &SerialRTK) p->begin(baudRTK);       // the radio
+    else p->end();                                     // a free port, as it was
+}
+
+void gpsBaud1Port(uint8_t index)
+{
+    HardwareSerial* next = gpsPorts[index];
+    if (next == SerialGPS) return;
+    gpsPortRelease(SerialGPS);
+    SerialGPS = next;
+    if (next == &Serial5 || next == &Serial1) next->addMemoryForRead(gpsSpareRx, sizeof(gpsSpareRx));
+}
+
+// the radio input, unless the position receiver turned out to be on its port
+bool rtkRadioFree() { return SerialGPS != &SerialRTK; }
+
 void gnssBridgeSend(const uint8_t* data, size_t len)
 {
     if (!Ethernet_running) return;
@@ -102,6 +133,9 @@ void gnssBridgeSetup()
     SerialGPS2->addMemoryForRead(GPS2bridgeRx, sizeof(GPS2bridgeRx));
     gpsBaud1.begin(baudGPS, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
     gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
+    gpsBaud1.setPorts(gpsPortCount, gpsBaud1Port);
+    Serial.print("GPS1 serial ports searched when needed: ");
+    Serial.println(gpsPortNames);
     if (Ethernet_running)
     {
         netUpdate.begin(FIRMWARE_NAME ", " __DATE__);
@@ -122,14 +156,26 @@ void gnssBridgeFeed1(uint8_t b)
 void gnssBridgeReceive()
 {
     if (!udpPassthrough) gpsBaud1.poll(millis());
-    gpsBaud2.poll(millis());
 
-    // the heading F9P, when there is one
-    for (int n = 0; n < 512 && SerialGPS2->available(); n++)
+    // the position receiver found (for good) on the heading receiver's port: the heading one goes to the other
+    if (!gpsBaud1.searching() && SerialGPS == SerialGPS2)
     {
-        uint8_t b = SerialGPS2->read();
-        gpsBaud2.feed(b);
-        gnss2.feed(b);
+        SerialGPS2 = SerialGPS == &Serial7 ? &Serial2 : &Serial7;
+        SerialGPS2->begin(baudGPS);
+        gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
+        Serial.println(SerialGPS2 == &Serial7 ? "GPS2 heading receiver looked for on Serial7 now" : "GPS2 heading receiver looked for on Serial2 again");
+    }
+
+    // the heading F9P, when there is one (not while the position receiver is looked for on its port)
+    if (SerialGPS != SerialGPS2)
+    {
+        gpsBaud2.poll(millis());
+        for (int n = 0; n < 512 && SerialGPS2->available(); n++)
+        {
+            uint8_t b = SerialGPS2->read();
+            gpsBaud2.feed(b);
+            gnss2.feed(b);
+        }
     }
 
     // parsePacket() blocks when Ethernet is not running
