@@ -86,6 +86,15 @@ void GGA_Handler() // Rec'd GGA
   }
 
   gpsReadyTime = systick_millis_count; // Used for GGA timeout (LED's ETC)
+
+  // added: the GPS LED with a single antenna: green with an RTK fix, red without one (GPS there, no fix yet).
+  // With a fixed dual heading the dual handlers set it, as before; no GGA at all: off (gnssBridgeLedTimeout).
+  if (systick_millis_count - dualSeenMs > 1500)
+  {
+    bool rtkFix = fixQuality[0] == '4';
+    digitalWrite(GPSGREEN_LED, rtkFix ? HIGH : LOW);
+    digitalWrite(GPSRED_LED, rtkFix ? LOW : HIGH);
+  }
 }
 
 void VTG_Handler()

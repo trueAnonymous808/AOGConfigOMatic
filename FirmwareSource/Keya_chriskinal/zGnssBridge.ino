@@ -129,8 +129,18 @@ void gnssBridgeFeed1(uint8_t b)
     gnss1.feed(b);
 }
 
+// added: no GGA for 2 s - the GPS LED goes off (it stayed lit for good before). Not in udpPassthrough, where the
+// LED follows the passed-through sentences.
+void gnssBridgeLedTimeout()
+{
+    if (udpPassthrough || systick_millis_count - gpsReadyTime <= 2000) return;
+    digitalWrite(GPSRED_LED, LOW);
+    digitalWrite(GPSGREEN_LED, LOW);
+}
+
 void gnssBridgeReceive()
 {
+    gnssBridgeLedTimeout();
     if (!udpPassthrough)
     {
         gpsBaud1.poll(millis());
