@@ -9,6 +9,7 @@
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
 #include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+#include "AogSteerSafety.h"  // added: time-based watchdog, WAS checks, Keya current / enable / link
 AogImuSummary imuSummary;
 #define FIRMWARE_NAME "Keya (OTA & RawGNSS)"
 #include <Wire.h>
@@ -72,7 +73,9 @@ int msgBufLen = 0;
 // CRX2/CTX2 on Teensy are CAN2 on AIO board, CAN2 on Tony's board
 // CRX3/CTX3 on Teensy are CAN1 on AIO board, CAN3 on Tony's board
 FlexCAN_T4<CAN3, RX_SIZE_256, TX_SIZE_256> Keya_Bus;
-int8_t KeyaCurrentSensorReading = 0;
+float KeyaCurrentSensorReading = 0;   // changed from int8_t: 2.5 x the motor current wrapped negative from 52 up
+AogKeyaEnable keyaEnable;            // added: the enable command only when the motor is told to run
+uint32_t keyaFrameMs = 0;            // added: millis() of the last frame from the motor (its link is lost after 500 ms)
 bool keyaDetected = false;
 
 #define REPORT_INTERVAL 20  // BNO report time, we want to keep reading it quick & offen. Its not timmed to anything just give constant data.

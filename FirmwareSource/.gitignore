@@ -1,6 +1,14 @@
 # copied into every sketch by build.ps1 from common/ before it builds: kept only in common/
 */AogGnssBridge.h
 */AogNetUpdate.h
+*/AogImuSummary.h
+*/AogGnssAutoBaud.h
+*/AogGnssPorts.h
+*/AogSteerSafety.h
 !common/AogGnssBridge.h
 !common/AogNetUpdate.h
+!common/AogImuSummary.h
+!common/AogGnssAutoBaud.h
+!common/AogGnssPorts.h
+!common/AogSteerSafety.h
 .DS_Store

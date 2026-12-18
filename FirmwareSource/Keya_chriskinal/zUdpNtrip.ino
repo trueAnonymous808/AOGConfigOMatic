@@ -9,10 +9,14 @@ void udpNtrip()
 
   unsigned int packetLength = Eth_udpNtrip.parsePacket();
 
-  if (packetLength > 0)
+  // changed: read in pieces of the buffer's size (a datagram longer than the buffer overran it)
+  while (packetLength > 0)
   {
-    Eth_udpNtrip.read(Eth_NTRIP_packetBuffer, packetLength);
-    if (!gnssBaudSearching()) SerialGPS->write(Eth_NTRIP_packetBuffer, packetLength);   // added: not while the receiver's speed is searched
+    unsigned int n = packetLength > sizeof(Eth_NTRIP_packetBuffer) ? sizeof(Eth_NTRIP_packetBuffer) : packetLength;
+    int got = Eth_udpNtrip.read(Eth_NTRIP_packetBuffer, n);
+    if (got <= 0) break;
+    if (!gnssBaudSearching()) SerialGPS->write(Eth_NTRIP_packetBuffer, got);   // added: not while the receiver's speed is searched
+    packetLength -= got;
   }
 #endif
 }

@@ -110,7 +110,7 @@ void Help(){
   Serial.println("Z = Danfoss PVED parameter setup");
   Serial.println("    **GPS options**");
   Serial.println("Forwarding Mode: f = 115200, F = 460800");
-  Serial.println("Panda Mode: p = 115200, P = 460800\r\n");
+  Serial.println("Panda Mode: p = 460800 (a receiver at 115200 is set to it), P = 460800\r\n");   // changed: p runs at 460800 too
 }
 
 //**************************************************************************************
@@ -237,7 +237,7 @@ void gpsModeTwo() {
 //**************************************************************************************
 void gpsModeThree() {
     EEPROM.update(72, 3);
-    Serial.println("GPS Panda @ 115200, Restarting Teensy");
+    Serial.println("GPS Panda @ 460800 (a receiver at 115200 is set to it), Restarting Teensy");   // changed: mode 3 runs at 460800
     delay(1000);
     SCB_AIRCR = 0x05FA0004; //Teensy Reset
     Serial.println(" ");

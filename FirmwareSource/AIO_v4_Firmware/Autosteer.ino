@@ -72,6 +72,9 @@ uint32_t currentTime = LOOP_TIME;
 const uint16_t WATCHDOG_THRESHOLD = 100;
 const uint16_t WATCHDOG_FORCE_VALUE = WATCHDOG_THRESHOLD + 2; // Should be greater than WATCHDOG_THRESHOLD
 uint8_t watchdogTimer = WATCHDOG_FORCE_VALUE;
+uint32_t steerValidMs = 0;   // added: millis() of the last PGN 254 that asked for steering (AogSteerSafety.h watchdog)
+AogDeferredSave kpSave;      // added: a Kp-only PGN 252 change, stored once steering is off
+AogWasFilter wasFilter;      // added: bad WAS reads in a row (AogSteerSafety.h)
 
 //Heart beat hello AgIO
 uint8_t helloFromIMU[] = { 128, 129, 121, 121, 5, 0, 0, 0, 0, 0, 71 };
@@ -283,6 +286,11 @@ void autosteerLoop()
         steerSwitch = 1; // reset values like it turned off
         currentState = 1;
     }
+    // added: time-based - no PGN 254 asking for steering for 750 ms stops the motor (the count above took 2.5 s)
+    if (watchdogTimer < WATCHDOG_THRESHOLD && aogSteerTimedOut(steerValidMs, millis()))
+        watchdogTimer = WATCHDOG_FORCE_VALUE;
+    // added: a Kp-only change from PGN 252 is stored once steering is off, at most once a minute (AogSteerSafety.h)
+    if (kpSave.due(watchdogTimer < WATCHDOG_THRESHOLD, millis())) { EEPROM.put(10, steerSettings); kpSave.saved(millis()); }
 
     //read all the switches
     workSwitch = digitalRead(WORKSW_PIN);       // read work switch
@@ -304,13 +312,16 @@ void autosteerLoop()
     }
 
     // 2 Has tablet button been pressed?
+    // (changed: in switch mode an open switch wins over the tablet - it used to drive the motor until the next
+    // loop's switch check; and the change is taken once, not in every loop until the next PGN 254)
     if (guidanceStatusChanged)
     {
-        if (guidanceStatus == 1)    //Must have changed Off >> On
+        if (guidanceStatus == 1 && !(steerConfig.SteerSwitch == 1 && reading == HIGH))    //Must have changed Off >> On
         {
             currentState = 0;
             steerSwitch = 0;
         }
+        guidanceStatusChanged = false;
     }
 
     // If AOG has stopped steering, wait then turn off steerswitch ready for next engage.
@@ -390,24 +401,30 @@ void autosteerLoop()
     switchByte |= workSwitch;
 
     //get steering position
+    int16_t wasRaw;
     if (steerConfig.SingleInputWAS)   //Single Input ADS
     {
       adc.setMux(ADS1115_REG_CONFIG_MUX_SINGLE_0);
-      steeringPosition = adc.getConversion();
+      wasRaw = adc.getConversion();
       adc.triggerConversion();//ADS1115 Single Mode
-
-      steeringPosition = (steeringPosition >> 1); //bit shift by 2  0 to 13610 is 0 to 5v
-      helloSteerPosition = steeringPosition - 6800;
     }
     else    //ADS1115 Differential Mode
     {
       adc.setMux(ADS1115_REG_CONFIG_MUX_DIFF_0_1);
-      steeringPosition = adc.getConversion();
+      wasRaw = adc.getConversion();
       adc.triggerConversion();
-
-      steeringPosition = (steeringPosition >> 1); //bit shift by 2  0 to 13610 is 0 to 5v
-      helloSteerPosition = steeringPosition - 6800;
     }
+    wasRaw = (wasRaw >> 1); //bit shift by 2  0 to 13610 is 0 to 5v
+
+    // added: an ADS1115 that did not answer, or a single input at the rails (broken wire), is a WAS fault: the last
+    // good angle stays and the steering is cut below (it used to read -1 as an angle and drive into the stop)
+    bool wasBad = aogWasReadBad(adc.lastReadOk, wasRaw, steerConfig.SingleInputWAS);
+    bool wasFault = wasFilter.update(wasBad);   // changed: 3 bad reads in a row cut, one glitch keeps the last angle
+
+    if (!wasBad)
+    {
+    steeringPosition = wasRaw;
+    helloSteerPosition = steeringPosition - 6800;
 
     //DETERMINE ACTUAL STEERING POSITION
 
@@ -426,9 +443,10 @@ void autosteerLoop()
 
     //Ackerman fix
     if (steerAngleActual < 0) steerAngleActual = (steerAngleActual * steerSettings.AckermanFix);
+    }
 
-    //WAS fault or over 25km, cut steering
-    if ((steerAngleActual < inputWAS[0]) || (steerAngleActual > inputWAS[20]) || gpsSpeed > 25)
+    //WAS fault or over 25km, cut steering (the +-50 degree window is inputWAS[0] / [20])
+    if (wasFault || aogSteerOutOfRange(steerAngleActual, gpsSpeed))
     {
         steerSwitch = 1; // reset values like it turned off
         currentState = 1;
@@ -436,9 +454,15 @@ void autosteerLoop()
         watchdogTimer = WATCHDOG_FORCE_VALUE;
     }
 
-    //Map WAS
-    float mappedWAS = multiMap<float>(steerAngleActual, inputWAS, outputWAS, 21);
-    steerAngleActual = mappedWAS;
+    //Map WAS (not on a bad read: the angle kept is mapped already)
+    if (!wasBad)
+    {
+      float mappedWAS = multiMap<float>(steerAngleActual, inputWAS, outputWAS, 21);
+      steerAngleActual = mappedWAS;
+    }
+
+    // added: a switch, button, sensor or WAS cut stops the motor in this loop, not at the next PGN 254
+    if (steerSwitch == 1) watchdogTimer = WATCHDOG_FORCE_VALUE;
 
     if (watchdogTimer < WATCHDOG_THRESHOLD)
     {
@@ -580,6 +604,7 @@ void ReceiveUdp()
                 else          //valid conditions to turn on autosteer
                 {
                     watchdogTimer = 0;  //reset watchdog
+                    steerValidMs = millis();
                 }
 
                 //Bit 10 Tram
@@ -651,6 +676,9 @@ void ReceiveUdp()
             //steer settings
             else if (autoSteerUdpData[3] == 0xFC && Autosteer_running)  //252
             {
+                Storage before;   // added: stored again only when more than Kp changed (a byte copy: padding too)
+                memcpy(&before, &steerSettings, sizeof(Storage));
+
                 //PID values
                 steerSettings.Kp = ((float)autoSteerUdpData[5]);   // read Kp from AgOpenGPS
 
@@ -674,8 +702,13 @@ void ReceiveUdp()
                 //crc
                 //autoSteerUdpData[13];
 
-                //store in EEPROM
-                EEPROM.put(10, steerSettings);
+                //store in EEPROM - changed: only when something besides Kp changed. AgOpenGPS sends its speed
+                // dependent Kp in PGN 252 whenever the speed band changes; each flash write runs with interrupts off
+                // (a sector erase for tens of ms). A Kp-only change is stored later (kpSave).
+                bool kpChanged = before.Kp != steerSettings.Kp;
+                before.Kp = steerSettings.Kp;
+                if (memcmp(&before, &steerSettings, sizeof(Storage)) != 0) { EEPROM.put(10, steerSettings); kpSave.saved(millis()); }
+                else if (kpChanged) kpSave.markDirty();   // a Kp-only change: stored later, once steering is off (loop)
 
                 // Re-Init steer settings
                 steerSettingsInit();

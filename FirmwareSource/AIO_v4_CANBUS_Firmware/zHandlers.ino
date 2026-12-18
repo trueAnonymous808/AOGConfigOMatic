@@ -22,10 +22,10 @@ char vtgHeading[12] = { };
 char speedKnots[10] = { };
 
 // IMU
-char imuHeading[6];
-char imuRoll[6];
-char imuPitch[6];
-char imuYawRate[6];
+char imuHeading[12];   // changed from 6: a dual heading "123.45" and its NUL need 7 (and the Keya pitch up to 9)
+char imuRoll[12];
+char imuPitch[12];
+char imuYawRate[12];
 
 // If odd characters showed up.
 void errorHandler()

@@ -4,7 +4,9 @@
 //  - commands for the heading receiver (GPS2) <- AgIO on UDP port 2234 (GPS1 keeps using the NTRIP port 2233)
 //  - firmware update over Ethernet from AgIO (AogNetUpdate.h, UDP port 2235)
 //  - UM982 dual antenna: $GNHPR heading / roll used as the dual heading, as an F9P RELPOSNED would be
-// Only in the Panda / dual GPS modes: the forwarding modes send the receiver's lines on as they come.
+// The forwarding modes (gpsMode 1 / 2) pass the receiver's stream through the bridge as well: AgIO gets whole NMEA
+// lines and whole binary frames (it threw a line away when a chunk began inside a frame), the firmware parses
+// nothing itself there, and the receiver's speed and port are left alone. The network update works in every mode.
 
 AogGnssBridge gnss1, gnss2;
 AogNetUpdate netUpdate;                   // firmware update over Ethernet (UDP 2235)
@@ -15,8 +17,9 @@ const unsigned int AOGGps2CmdPort = 2234;
 char Eth_GPS2_packetBuffer[512];
 
 // Receiver speed search (added, AogGnssAutoBaud.h): each receiver is found at whatever speed it is set to and set to
-// the speed of the GPS mode (3: 115200, 4: 460800); the position receiver also gets GGA / VTG at 10 Hz when it does
-// not send them. Only in the Panda / dual modes (polled from Panda_GPS): the forwarding modes are left alone.
+// 460800 in both Panda / dual modes, as on the AiO (mode 3 at 115200 once set an F9P found at 460800 to 115200 for
+// good, too slow for the raw data); the position receiver also gets GGA / VTG at 10 Hz when it does not send them.
+// Only in the Panda / dual modes (polled from Panda_GPS): the forwarding modes are left alone.
 AogGnssAutoBaud gpsBaud1, gpsBaud2;
 void gpsBaud1Begin(uint32_t baud) { GPS.begin(baud); }
 void gpsBaud1Write(const uint8_t* data, size_t len) { GPS.write(data, len); }
@@ -46,6 +49,69 @@ void gnssBridgeSend(const uint8_t* data, size_t len)
     Udp.beginPacket(ipDestination, AOGPort);
     Udp.write(data, len);
     Udp.endPacket();
+}
+
+// ---- forwarding modes (gpsMode 1 / 2) ----
+
+bool gnssForwarding() { return gpsMode == 1 || gpsMode == 2; }
+
+char forwardLine[256];
+size_t forwardLen = 0;
+bool forwardInLine = false;
+
+// the text the bridge passes on, gathered into whole lines ($ or # to the line end), one datagram each
+void gnssForwardText(char c)
+{
+    uint8_t b = (uint8_t)c;
+    if (b == '$' || b == '#')
+    {
+        forwardInLine = true;
+        forwardLen = 0;
+    }
+    if (!forwardInLine) return;
+    if ((b < 0x20 || b > 0x7E) && b != '\r' && b != '\n') { forwardInLine = false; return; }   // not a line
+    if (forwardLen >= sizeof(forwardLine)) { forwardInLine = false; return; }                // too long
+    forwardLine[forwardLen++] = c;
+    if (b == '\n')
+    {
+        gnssBridgeSend((const uint8_t*)forwardLine, forwardLen);
+        forwardInLine = false;
+    }
+}
+
+// any other checked UBX frame (NAV-PVT, ...): on to AgIO whole, as the stream had it
+void gnssForwardUbx(const uint8_t* frame, size_t len)
+{
+    AogGnssBridge::sendSplit(gnssBridgeSend, frame, len);
+}
+
+// every byte the receiver sends in the forwarding modes
+void gnssForwardFeed(uint8_t b)
+{
+    gnss1.feed(b);
+}
+
+// ---- firmware update over the network (added) ----
+
+// erasing / installing stops the loop for seconds: never while the module steers or the tractor moves (PGN 254)
+bool netUpdateAllowed()
+{
+    return watchdogTimer >= WATCHDOG_THRESHOLD && gpsSpeed < 0.5f;
+}
+
+// every steering output off: CAN steering off (one setCurve frame with "not steering" goes out at once), the safety
+// valve off, the PWM output 0
+void netUpdateStopOutputs()
+{
+    watchdogTimer = WATCHDOG_FORCE_VALUE;
+    intendToSteer = 0;
+    digitalWrite(PWM2_RPWM, 0);
+    if (Brand != 7)
+    {
+        pwmDrive = 0;
+        motorDrive();
+    }
+    VBus_Send();
 }
 
 // IMU summary (added): every serial BNO085 reading (100 Hz) into the summary sent with the next fix
@@ -110,21 +176,37 @@ void gnssBridgeDualWatch()
 
 void gnssBridgeSetup()
 {
-    gnss1.begin(1, true, gnssBridgeSend, gnssBridgeText1, gnssBridgeHpr);
     gnss2.begin(2, false, gnssBridgeSend, nullptr, nullptr);
-    uint32_t gpsSpeed = (gpsMode == 1 || gpsMode == 3) ? 115200 : 460800;   // as GPS_setup opened the ports
-    gpsBaud1.begin(gpsSpeed, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
+    if (gnssForwarding())
+    {
+        // the stream to AgIO in whole lines and frames; the speed search and the port search are not run
+        gnss1.begin(1, true, gnssBridgeSend, gnssForwardText, nullptr, gnssForwardUbx);
+        gpsBaud1.begin(gpsMode == 1 ? 115200 : 460800, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
+    }
+    else
+    {
+        gnss1.begin(1, true, gnssBridgeSend, gnssBridgeText1, gnssBridgeHpr);
+        // 460800 in both Panda modes, as on the AiO: mode 3 opened the ports at 115200, they follow now; a receiver
+        // still at 115200 is found there by the search and set to 460800 (one that does not follow is used as it is)
+        const uint32_t gpsTarget = 460800;
+        if (gpsMode == 3)
+        {
+            gpsBaud1Begin(gpsTarget);
 #ifdef isAllInOneBoard
-    gpsBaud2.begin(gpsSpeed, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
+            gpsBaud2Begin(gpsTarget);
 #endif
+        }
+        gpsBaud1.begin(gpsTarget, true, gpsBaud1Begin, gpsBaud1Write, gpsBaudLog1, millis());
 #ifdef isAllInOneBoard
-    AogGnssPorts::setup(gpsBaud1, &gpsBaud2, gpsPort, &gpsDualPort, &GPS_RTK, RTK_Baud, gpsPorts, gpsPortNames,
-                        sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+        gpsBaud2.begin(gpsTarget, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
+        AogGnssPorts::setup(gpsBaud1, &gpsBaud2, gpsPort, &gpsDualPort, &GPS_RTK, RTK_Baud, gpsPorts, gpsPortNames,
+                            sizeof(gpsPorts) / sizeof(gpsPorts[0]));
 #else
-    AogGnssPorts::setup(gpsBaud1, nullptr, gpsPort, nullptr, &GPS_RTK, RTK_Baud, gpsPorts, gpsPortNames,
-                        sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+        AogGnssPorts::setup(gpsBaud1, nullptr, gpsPort, nullptr, &GPS_RTK, RTK_Baud, gpsPorts, gpsPortNames,
+                            sizeof(gpsPorts) / sizeof(gpsPorts[0]));
 #endif
-    netUpdate.begin("CANBUS All-In-One (OTA & RawGNSS), " __DATE__);
+    }
+    netUpdate.begin("CANBUS All-In-One (OTA & RawGNSS), " __DATE__ " " __TIME__, netUpdateAllowed, netUpdateStopOutputs);
 #ifdef isAllInOneBoard
     if (Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
     {
@@ -155,6 +237,12 @@ void gnssBridgeReceive()
     if (AogGnssPorts::gps2Free()) gpsBaud2.poll(millis());
 #endif
     gnssBridgeDualWatch();
+    gnssBridgeNetwork();
+}
+
+// the network update and the heading receiver's commands: in every GPS mode
+void gnssBridgeNetwork()
+{
     netUpdate.poll();
 #ifdef isAllInOneBoard
     unsigned int len = Eth_udpGps2Cmd.parsePacket();

@@ -29,6 +29,7 @@
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
 #include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+#include "AogSteerSafety.h"  // added: time-based watchdog, WAS checks, Keya current / enable / link
 AogImuSummary imuSummary;
 
 /************************* User Settings *************************/
@@ -297,7 +298,8 @@ void loop()
 
     if (packetLengthDHCP > 0)
     {
-        // read DHCP message
+        // read DHCP message (changed: no more than the buffer holds)
+        if (packetLengthDHCP > sizeof(Eth_DHCP_packetBuffer)) packetLengthDHCP = sizeof(Eth_DHCP_packetBuffer);
         Eth_udpDHCP.read(Eth_DHCP_packetBuffer, packetLengthDHCP);
 
         // generate DHCP message
@@ -312,11 +314,14 @@ void loop()
     // Check for RTK via UDP
     unsigned int packetLength = Eth_udpNtrip.parsePacket();
 
-    if (packetLength > 0)
+    // changed: read in pieces of the buffer's size (the rest of a longer datagram was dropped)
+    while (packetLength > 0)
     {
-        if (packetLength > serial_buffer_size) packetLength = serial_buffer_size;
-        Eth_udpNtrip.read(Eth_NTRIP_packetBuffer, packetLength);
-        if (!gnssBaudSearching()) SerialGPS->write(Eth_NTRIP_packetBuffer, packetLength);   // added: not while the receiver's speed is searched
+        unsigned int n = packetLength > sizeof(Eth_NTRIP_packetBuffer) ? sizeof(Eth_NTRIP_packetBuffer) : packetLength;
+        int got = Eth_udpNtrip.read(Eth_NTRIP_packetBuffer, n);
+        if (got <= 0) break;
+        if (!gnssBaudSearching()) SerialGPS->write(Eth_NTRIP_packetBuffer, got);   // added: not while the receiver's speed is searched
+        packetLength -= got;
     }
 
     // Commands for the heading receiver via UDP

@@ -23,7 +23,12 @@ class AogGnssBridge
 public:
     static const uint8_t PgnReply = 0xB0;        // receiver answer: [port][bytes...]
     static const uint8_t SourceGps = 0x78;       // 120: the GPS module
-    static const size_t MaxFrame = 2200;         // RXM-RAWX with 64 signals fits
+    // the largest frame taken: RXM-RAWX with 255 signals (16 + 32 * 255 payload + 8) = 8184 bytes, RTCM 3 1029
+    static const size_t MaxFrame = 8200;
+    // NativeEthernet sends at most 2048 bytes in one UDP datagram (more is cut off): a longer frame goes in pieces
+    // one after another, and AgIO's frame parser (a byte stream) joins them again
+    static const size_t MaxDatagram = 2048;
+    static const int MaxRescanDepth = 4;
     static const size_t MaxLine = 240;
     static const size_t MaxReply = 240;          // what fits in one PGN (length is one byte)
 
@@ -78,24 +83,32 @@ public:
 
         case Rtcm:
             frame_[frameLen_++] = b;
-            if (frameLen_ == 2 && (b & 0xFC) != 0) { abandon(); break; }   // reserved bits must be 0
+            if (frameLen_ == 2 && (b & 0xFC) != 0) { rescan(); break; }   // reserved bits must be 0
             if (frameLen_ == 3) want_ = 3 + (((size_t)(frame_[1] & 0x03) << 8) | frame_[2]) + 3;
-            if (frameLen_ >= 3 && frameLen_ == want_) { rtcmDone(); state_ = Idle; }
+            if (frameLen_ >= 3 && frameLen_ == want_) { state_ = Idle; rtcmDone(); }
             break;
 
         case Ubx:
             frame_[frameLen_++] = b;
-            if (frameLen_ == 2 && b != 0x62) { abandon(); break; }
+            if (frameLen_ == 2 && b != 0x62) { rescan(); break; }
             if (frameLen_ == 6)
             {
                 size_t len = (size_t)frame_[4] | ((size_t)frame_[5] << 8);
                 want_ = 6 + len + 2;
-                if (want_ > MaxFrame) { abandon(); break; }
+                if (want_ > MaxFrame) { rescan(); break; }
             }
-            if (frameLen_ >= 6 && frameLen_ == want_) { ubxDone(); state_ = Idle; }
+            if (frameLen_ >= 6 && frameLen_ == want_) { state_ = Idle; ubxDone(); }
             break;
         }
-        if (state_ != Text && state_ != Idle && frameLen_ >= MaxFrame) abandon();
+        if (state_ != Text && state_ != Idle && frameLen_ >= MaxFrame) rescan();
+    }
+
+    // a frame to AgIO, in datagrams of at most MaxDatagram bytes, one after another
+    static void sendSplit(SendFn send, const uint8_t* data, size_t len)
+    {
+        if (!send) return;
+        for (size_t at = 0; at < len; at += MaxDatagram)
+            send(data + at, len - at < MaxDatagram ? len - at : MaxDatagram);
     }
 
     // CRC-24Q of RTCM 3
@@ -146,6 +159,7 @@ private:
     size_t lineLen_ = 0;
     uint8_t pgn_[MaxReply + 8];
     uint32_t rawFrames_ = 0, replies_ = 0, badFrames_ = 0;
+    int rescanDepth_ = 0;
 
     void reset()
     {
@@ -165,13 +179,34 @@ private:
         frame_[frameLen_++] = b;
     }
 
-    // a frame that turned out not to be one: its bytes are text for the parser (it finds its own way)
-    void abandon()
+    // a frame that turned out not to be one (a wrong header, too long, or a bad checksum - a 0xD3 or 0xB5 0x62 inside
+    // other data): its first byte goes to the parser as text, and the bytes after it are looked at again from the
+    // start, so a GGA line that came after a false frame start is not lost in it. In place: a frame starting again
+    // while this runs is always written behind the byte being read.
+    void rescan()
     {
         badFrames_++;
-        for (size_t i = 0; i < frameLen_; i++) passText(frame_[i]);
+        size_t n = frameLen_;
         frameLen_ = 0;
+        want_ = 0;
         state_ = Idle;
+        if (n == 0) return;
+        passText(frame_[0]);
+        if (rescanDepth_ >= MaxRescanDepth)
+        {
+            for (size_t i = 1; i < n; i++) passText(frame_[i]);
+            return;
+        }
+        rescanDepth_++;
+        for (size_t i = 1; i < n; i++) feed(frame_[i]);
+        rescanDepth_--;
+    }
+
+    void sendRaw()
+    {
+        if (!forwardRaw_ || !send_) return;
+        sendSplit(send_, frame_, frameLen_);
+        rawFrames_++;
     }
 
     void addLine(uint8_t b)
@@ -183,8 +218,8 @@ private:
     {
         size_t body = frameLen_ - 3;
         uint32_t crc = ((uint32_t)frame_[body] << 16) | ((uint32_t)frame_[body + 1] << 8) | frame_[body + 2];
-        if (crc24q(frame_, body) != crc) { badFrames_++; frameLen_ = 0; return; }
-        if (forwardRaw_ && send_) { send_(frame_, frameLen_); rawFrames_++; }
+        if (crc24q(frame_, body) != crc) { rescan(); return; }
+        sendRaw();
         frameLen_ = 0;
     }
 
@@ -192,12 +227,12 @@ private:
     {
         uint8_t a = 0, b = 0;
         for (size_t i = 2; i < frameLen_ - 2; i++) { a += frame_[i]; b += a; }
-        if (a != frame_[frameLen_ - 2] || b != frame_[frameLen_ - 1]) { badFrames_++; frameLen_ = 0; return; }
+        if (a != frame_[frameLen_ - 2] || b != frame_[frameLen_ - 1]) { rescan(); return; }
         uint8_t cls = frame_[2], id = frame_[3];
         if (cls == 0x02 && (id == 0x15 || id == 0x13))
         {
             // RXM-RAWX / RXM-SFRBX: carrier phase and navigation data for TDCP
-            if (forwardRaw_ && send_) { send_(frame_, frameLen_); rawFrames_++; }
+            sendRaw();
         }
         else if (cls == 0x05 || cls == 0x0A || cls == 0x06 || cls == 0x27)
         {

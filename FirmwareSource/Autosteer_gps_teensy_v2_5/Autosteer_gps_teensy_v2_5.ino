@@ -30,6 +30,7 @@
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
 #include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+#include "AogSteerSafety.h"  // added: time-based watchdog, WAS checks, Keya current / enable / link
 const bool legacyPortSwap = false;   // added: the old Serial2 / Serial7 swap, replaced by the port search
 AogImuSummary imuSummary;
 

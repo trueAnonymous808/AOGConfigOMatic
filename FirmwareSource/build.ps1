@@ -13,6 +13,10 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $out = Join-Path $here '..\Firmwares\AgOpenGPS-OTA-RawGNSS'
 $build = Join-Path $env:TEMP 'aog-teensy-build'
+$shared = 'AogGnssBridge.h', 'AogNetUpdate.h', 'AogImuSummary.h', 'AogGnssAutoBaud.h', 'AogGnssPorts.h', 'AogSteerSafety.h'   # common\, copied into each sketch
+
+# the host tests of the shared parts first: a failing test stops the build before any .hex is written
+& (Join-Path $here 'tests\run-tests.ps1')
 
 # sketch folder, output (folder/name), and for a variant: the source folder and the text changes that make it
 $firmwares = @(
@@ -42,15 +46,11 @@ foreach ($f in $firmwares) {
             [IO.File]::WriteAllText($file, $text.Replace($c[1], $c[2]))
         }
     }
-    # the shared parts, the same in every sketch
-    Copy-Item (Join-Path $here 'common\AogGnssBridge.h') $sketchDir -Force
-    Copy-Item (Join-Path $here 'common\AogNetUpdate.h') $sketchDir -Force
-    Copy-Item (Join-Path $here 'common\AogImuSummary.h') $sketchDir -Force
-    Copy-Item (Join-Path $here 'common\AogGnssAutoBaud.h') $sketchDir -Force
-    Copy-Item (Join-Path $here 'common\AogGnssPorts.h') $sketchDir -Force
-
     $dir = Join-Path $build $f.Sketch
+    $built = $false
     try {
+        # the shared parts, the same in every sketch (inside the try: a copy that fails half way is removed again)
+        foreach ($h in $shared) { Copy-Item (Join-Path $here "common\$h") $sketchDir -Force }
         # compiler warnings come on stderr: Windows PowerShell 5.1 would stop on them with 'Stop'; the exit code decides
         $ErrorActionPreference = 'Continue'
         & $ArduinoCli compile --fqbn teensy:avr:teensy41 --output-dir $dir $sketchDir 2>&1 | ForEach-Object { "$_" }
@@ -59,7 +59,7 @@ foreach ($f in $firmwares) {
     }
     finally {
         # the copies go again: the shared parts live only in common/
-        if (-not $f.From) { Remove-Item (Join-Path $sketchDir 'AogGnssBridge.h'), (Join-Path $sketchDir 'AogNetUpdate.h'), (Join-Path $sketchDir 'AogImuSummary.h'), (Join-Path $sketchDir 'AogGnssAutoBaud.h'), (Join-Path $sketchDir 'AogGnssPorts.h') -ErrorAction SilentlyContinue }
+        if (-not $f.From) { foreach ($h in $shared) { Remove-Item (Join-Path $sketchDir $h) -ErrorAction SilentlyContinue } }
     }
     if (-not $built) { throw "$($f.Sketch) did not build" }
     $target = Join-Path $out ($f.Out + '.hex')

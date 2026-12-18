@@ -13,6 +13,7 @@
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to the GPS mode's speed
 #include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+#include "AogSteerSafety.h"  // added: time-based watchdog, WAS checks, Keya current / enable / link
 AogImuSummary imuSummary;
 
 // This code is for Tony/CommonRail's board, but it can also be used with the AIO
@@ -275,6 +276,8 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
   const uint16_t WATCHDOG_THRESHOLD = 100;
   const uint16_t WATCHDOG_FORCE_VALUE = WATCHDOG_THRESHOLD + 2; // Should be greater than WATCHDOG_THRESHOLD
   uint8_t watchdogTimer = WATCHDOG_FORCE_VALUE;
+  uint32_t steerValidMs = 0;   // added: millis() of the last PGN 254 that asked for steering (AogSteerSafety.h watchdog)
+  AogDeferredSave kpSave;      // added: a Kp-only PGN 252 change, stored once steering is off
   
   //Parsing PGN
   bool isPGNFound = false, isHeaderFound = false;
@@ -321,6 +324,7 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
   
   //steering variables
   float steerAngleActual = 0;
+  float steerAngleMeasured = 0;   // added: the tractor's measured angle (estCurve), sent to AgOpenGPS in PGN 253
   float steerAngleSetPoint = 0; //the desired angle from AgOpen
   int16_t steeringPosition = 0; //from steering sensor
   float steerAngleError = 0; //setpoint - actual
@@ -568,7 +572,7 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
       Serial.println("\r\nGPS Mode:");
       if (gpsMode == 1) Serial.println("GPS Forwarding @ 115200 (Set Via Service Tool)");
       else if (gpsMode == 2) Serial.println("GPS Forwarding @ 460800 (Set Via Service Tool)");
-      else if (gpsMode == 3) Serial.println("Panda/Dual Mode @ 115200 (Set Via Service Tool)");
+      else if (gpsMode == 3) Serial.println("Panda/Dual Mode @ 460800 (Set Via Service Tool)");   // changed: mode 3 runs at 460800 (it said 115200)
       else if (gpsMode == 4) Serial.println("Panda/Dual Mode @ 460800 (Set Via Service Tool)");
       else Serial.println("No GPS mode selected - Set Via Service Tool");
 
@@ -611,6 +615,11 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
       
           //If connection lost to AgOpenGPS, the watchdog will count up and turn off steering
           if (watchdogTimer++ > 250) watchdogTimer = WATCHDOG_FORCE_VALUE;
+          // added: time-based - no PGN 254 asking for steering for 750 ms stops the steering (the count above took
+          // 4 s with the 40 ms loop)
+          if (watchdogTimer < WATCHDOG_THRESHOLD && aogSteerTimedOut(steerValidMs, millis())) watchdogTimer = WATCHDOG_FORCE_VALUE;
+          // added: a Kp-only change from PGN 252 is stored once steering is off, at most once a minute (AogSteerSafety.h)
+          if (kpSave.due(watchdogTimer < WATCHDOG_THRESHOLD, millis())) { EEPROM.put(10, steerSettings); kpSave.saved(millis()); }
       
           #ifdef isAllInOneBoard
             if (Ethernet.linkStatus() == LinkON)
@@ -722,28 +731,38 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
          //DETERMINE ACTUAL STEERING POSITION  *********From CAN-Bus************
           if (Brand == 7)
           {
-        
+              //Ackerman fix
+              if (steerAngleActual < 0) steerAngleActual = (steerAngleActual * steerSettings.AckermanFix);
+
+              //Map WAS
+              steerAngleActual = multiMap<float>(steerAngleActual, inputWAS, outputWAS, 21);
+              steerAngleMeasured = steerAngleActual;
           }
           else
           {
               if(intendToSteer == 0) setCurve = estCurve;  //Not steering so setCurve = estCurve
 
-              steeringPosition = (setCurve - 32128 + steerSettings.wasOffset); 
-              if (Brand == 3) steerAngleActual = (float)(steeringPosition) / (steerSettings.steerSensorCounts * 10);  //Fendt Only
-              else if (Brand == 5) steerAngleActual = (float)(steeringPosition) / (steerSettings.steerSensorCounts * 10);  //Fendt Only
-              else steerAngleActual = (float)(steeringPosition) / steerSettings.steerSensorCounts;
+              // the PID steers the curve sent (setCurve: it moves it towards the set point) ...
+              steerAngleActual = canCurveToAngle(setCurve);
+              // ... changed: AgOpenGPS gets the tractor's measured curve (estCurve). While steering it got setCurve,
+              // which follows the set point whatever the valve does, so its learners saw a steering always on target.
+              steerAngleMeasured = canCurveToAngle(estCurve);
           }
-      
-          //Ackerman fix
-          if (steerAngleActual < 0) steerAngleActual = (steerAngleActual * steerSettings.AckermanFix);
 
-          //Map WAS
-          float mappedWAS;
-          if(Brand == 3) mappedWAS = multiMap<float>(steerAngleActual, inputWAS, outputWASFendt, 21);
-          else if (Brand == 5) mappedWAS = multiMap<float>(steerAngleActual, inputWAS, outputWASFendt, 21);
-          else mappedWAS = multiMap<float>(steerAngleActual, inputWAS, outputWAS, 21);
-          steerAngleActual = mappedWAS;
-      
+          // added (as AIO v4): over 25 km/h cuts the steering. No +-50 degree window here: the curve comes from the
+          // tractor's own controller (no wire or converter of ours to fail), and the Fendt map reads up to 60 degrees.
+          if (gpsSpeed > AogMaxSteerKmh)
+          {
+              steerSwitch = 1; // reset values like it turned off
+              currentState = 1;
+              previous = 0;
+              watchdogTimer = WATCHDOG_FORCE_VALUE;
+          }
+
+          // added (as the other sketches): a button, tablet or CAN cut-out stops the steering in this loop, not
+          // at the next PGN 254
+          if (steerSwitch == 1) watchdogTimer = WATCHDOG_FORCE_VALUE;
+
           if (watchdogTimer < WATCHDOG_THRESHOLD)
           { 
             //We are good to steer
@@ -886,6 +905,25 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
 
 //********************************************************************************
 
+// a CAN curve as a wheel angle: zero offset, counts per degree (x10 on Fendt: their curve uses the whole 16 bits),
+// Ackermann on the left side, then the WAS map. Note for Fendt (Brand 3 / 5): a WAS offset step of N counts moves
+// the angle by N / (10 x CPD), not N / CPD as on the other boards - kept, so every saved zero stays where it is; the
+// module tells AgOpenGPS so in PGN 250 byte 6 (10), and AgOpenGPS scales its own zero steps by it.
+float canCurveToAngle(uint16_t curve)
+{
+    int16_t position = (curve - 32128 + steerSettings.wasOffset);
+    float angle;
+    if (Brand == 3 || Brand == 5) angle = (float)(position) / (steerSettings.steerSensorCounts * 10);  //Fendt Only
+    else angle = (float)(position) / steerSettings.steerSensorCounts;
+
+    //Ackerman fix
+    if (angle < 0) angle = (angle * steerSettings.AckermanFix);
+
+    //Map WAS
+    if (Brand == 3 || Brand == 5) return multiMap<float>(angle, inputWAS, outputWASFendt, 21);
+    return multiMap<float>(angle, inputWAS, outputWAS, 21);
+}
+
 void udpSteerRecv(int sizeToRead)
 {
   if (sizeToRead > 128) sizeToRead = 128;
@@ -921,6 +959,7 @@ void udpSteerRecv(int sizeToRead)
 	  else          //valid conditions to turn on autosteer
 	  {
 		  watchdogTimer = 0;  //reset watchdog
+		  steerValidMs = millis();
 	  }
 
       //Bit 10 Tram 
@@ -935,7 +974,7 @@ void udpSteerRecv(int sizeToRead)
       //----------------------------------------------------------------------------
       //Serial Send to agopenGPS
       
-      int16_t sa = (int16_t)(steerAngleActual*100);
+      int16_t sa = (int16_t)(steerAngleMeasured*100);   // changed: the measured angle, not setCurve
       
       AOG[5] = (uint8_t)sa;
       AOG[6] = sa >> 8;
@@ -970,6 +1009,9 @@ void udpSteerRecv(int sizeToRead)
            if ( steerConfig.CurrentSensor) PGN_250[5] = (byte)currentReading;
            else if ( steerConfig.PressureSensor) PGN_250[5] = (byte)pressureReading;
            else PGN_250[5] = 0;
+           // added: byte 6 - how many times finer the WAS offset counts are than "counts per degree" (Fendt: 10,
+           // see canCurveToAngle; 0 = 1 as on every other board). AgOpenGPS scales its zero steps by it.
+           PGN_250[6] = (Brand == 3 || Brand == 5) ? 10 : 0;
 
            //add the checksum for AOG2
            CK_A = 0;
@@ -999,7 +1041,7 @@ void udpSteerRecv(int sizeToRead)
     
     else if (udpData[3] == 200) // Hello from AgIO
     {
-       int16_t sa = (int16_t)(steerAngleActual * 100);
+       int16_t sa = (int16_t)(steerAngleMeasured * 100);   // changed: the measured angle, not setCurve
 
        helloFromAutoSteer[5] = (uint8_t)sa;
        helloFromAutoSteer[6] = sa >> 8;
@@ -1057,6 +1099,9 @@ void udpSteerRecv(int sizeToRead)
     //steer settings
     else if (udpData[3] == 0xFC)  //252
     {      
+      Storage before;   // added: stored again only when more than Kp changed (a byte copy: padding too)
+      memcpy(&before, &steerSettings, sizeof(Storage));
+
       //PID values
       steerSettings.Kp = udpData[5];   // read Kp from AgOpenGPS
       
@@ -1078,7 +1123,12 @@ void udpSteerRecv(int sizeToRead)
       //udpData[13];
         
       //store in EEPROM
-      EEPROM.put(10, steerSettings);
+      // changed: only when something besides Kp changed. AgOpenGPS sends its speed dependent Kp in PGN 252
+      // whenever the speed band changes; each flash write runs with interrupts off (a sector erase for tens of ms).
+      bool kpChanged = before.Kp != steerSettings.Kp;
+      before.Kp = steerSettings.Kp;
+      if (memcmp(&before, &steerSettings, sizeof(Storage)) != 0) { EEPROM.put(10, steerSettings); kpSave.saved(millis()); }
+      else if (kpChanged) kpSave.markDirty();   // a Kp-only change: stored later, once steering is off (loop)
 
       //Send Config Via CAN
       if (Brand == 7) canConfig();
@@ -1228,7 +1278,7 @@ void udpSteerRecv(int sizeToRead)
        Serial.println("\r\nGPS Mode:");
        if (gpsMode == 1) Serial.println("GPS Forwarding @ 115200 (Set Via Service Tool)");
        else if (gpsMode == 2) Serial.println("GPS Forwarding @ 460800 (Set Via Service Tool)");
-       else if (gpsMode == 3) Serial.println("Panda Mode @ 115200 (Set Via Service Tool)");
+       else if (gpsMode == 3) Serial.println("Panda Mode @ 460800 (Set Via Service Tool)");   // changed: mode 3 runs at 460800
        else if (gpsMode == 4) Serial.println("Panda Mode @ 460800 (Set Via Service Tool)");
        else Serial.println("No GPS mode selected - Set Via Service Tool");
        Serial.println(" --------- ");

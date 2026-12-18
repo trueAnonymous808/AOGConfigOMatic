@@ -21,10 +21,10 @@ char vtgHeading[12] = { };
 char speedKnots[10] = { };
 
 // IMU
-char imuHeading[6];
-char imuRoll[6];
-char imuPitch[6];
-char imuYawRate[6];
+char imuHeading[12];   // changed from 6: a dual heading "123.45" and its NUL need 7 (and the Keya pitch up to 9)
+char imuRoll[12];
+char imuPitch[12];
+char imuYawRate[12];
 
 // If odd characters showed up.
 void errorHandler()
@@ -181,13 +181,19 @@ void imuHandler()
     {
         if (useCMPS)
         {
-            //the heading x10
+            // changed: a CMPS14 that does not answer is skipped for this fix (heading 65535, roll and pitch 32767:
+            // AgOpenGPS does not use them) - the old busy wait for 3 bytes here waited for ever, with the motor
+            // still at its last PWM
+            //the roll x10
             Wire.beginTransmission(CMPS14_ADDRESS);
             Wire.write(0x1C);
-            Wire.endTransmission();
-
-            Wire.requestFrom(CMPS14_ADDRESS, 3);
-            while (Wire.available() < 3);
+            if (Wire.endTransmission() != 0 || Wire.requestFrom(CMPS14_ADDRESS, 3) != 3 || Wire.available() < 3)
+            {
+                itoa(65535, imuHeading, 10);
+                itoa(32767, imuRoll, 10);    // added: roll and pitch "no value" too (short.MaxValue: AgOpenGPS skips it)
+                itoa(32767, imuPitch, 10);
+                return;
+            }
 
             roll = int16_t(Wire.read() << 8 | Wire.read());
             if (invertRoll)
@@ -198,10 +204,13 @@ void imuHandler()
             // the heading x10
             Wire.beginTransmission(CMPS14_ADDRESS);
             Wire.write(0x02);
-            Wire.endTransmission();
-
-            Wire.requestFrom(CMPS14_ADDRESS, 3);
-            while (Wire.available() < 3);
+            if (Wire.endTransmission() != 0 || Wire.requestFrom(CMPS14_ADDRESS, 3) != 3 || Wire.available() < 3)
+            {
+                itoa(65535, imuHeading, 10);
+                itoa(32767, imuRoll, 10);    // added: roll and pitch "no value" too (short.MaxValue: AgOpenGPS skips it)
+                itoa(32767, imuPitch, 10);
+                return;
+            }
 
             temp = Wire.read() << 8 | Wire.read();
             correctionHeading = temp * 0.1;

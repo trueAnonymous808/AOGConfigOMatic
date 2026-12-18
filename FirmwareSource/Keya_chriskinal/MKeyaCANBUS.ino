@@ -89,11 +89,16 @@ void SteerKeya(int steerSpeed)
 {
   if (keyaCurrentUpdateTimer > 99)
     keyaCommand(keyaCurrentQuery); // for motors with slow HB
-  if (steerSpeed == 0)
+  // changed: the disable goes out when steering is off, not whenever the drive is 0. While engaged a 0 drive (the
+  // PID passing through 0, a small error) sends speed 0 to the still enabled motor: the old disable + enable at the
+  // next non-zero drive switched a motor on again that had switched itself off (stall, over current).
+  bool engaged = watchdogTimer < WATCHDOG_THRESHOLD;
+  if (!engaged)
   {
     keyaCommand(keyaDisableCommand);
+    keyaEnable.onDrive(false, millis()); // the next engage sends the enable again
     if (debugKeya)
-      Serial.println("steerSpeed zero - disabling");
+      Serial.println("steering off - disabling");
     return; // don't need to go any further, if we're disabling, we're disabling
   }
 
@@ -129,16 +134,42 @@ void SteerKeya(int steerSpeed)
         Serial.println("pwmDrive > zero - anticlock-clockwise - steerSpeed " + String(steerSpeed));
     }
     Keya_Bus.write(KeyaBusSendData);
-    keyaCommand(keyaEnableCommand);
+    // changed: the enable once per engage, not after every speed command - that switched the motor on again 25 ms
+    // after its own protection (stall, over current: the driver holding the wheel) had switched it off. A motor
+    // that switched itself off stays off until steering is engaged again.
+    if (keyaEnable.onDrive(true, millis()))
+      keyaCommand(keyaEnableCommand);
+  }
+}
+
+// added: no frame from the motor for 500 ms (CAN line or power lost): it is no longer used, its current no longer
+// counts, and the steering goes off (it kept reporting "steering" with the last current, the kick-out could not act)
+void keyaLinkCheck()
+{
+  if (!aogKeyaLinkLost(keyaDetected, keyaFrameMs, millis()))
+    return;
+  Serial.println("\r\nKeya heartbeat lost - steering off");
+  keyaDetected = false;
+  KeyaCurrentSensorReading = 0;
+  keyaEnable.forget();
+  if (steerSwitch == 0)
+  {
+    steerSwitch = 1; // reset values like it turned off
+    currentState = 1;
+    previous = 0;
   }
 }
 
 void KeyaBus_Receive()
 {
+  keyaLinkCheck();
+
   CAN_message_t KeyaBusReceiveData;
   if (Keya_Bus.read(KeyaBusReceiveData))
   {
     // parse the different message types
+    if (KeyaBusReceiveData.id == 0x07000001 || KeyaBusReceiveData.id == 0x05800001)
+      keyaFrameMs = millis(); // added: the motor is there
 
     // heartbeat 00:07:00:00:00:00:00:[ID]
     if (KeyaBusReceiveData.id == 0x07000001)
@@ -208,6 +239,26 @@ void KeyaBus_Receive()
       Serial.print("\r\nmotor status ");
       Serial.print(keyaMotorStatus);
 
+      // added: the motor's own shutdown. Byte 7 bit 0 ("disabled") is not proven on hardware: it only counts after
+      // the motor reported enabled since this engage, and must stay set for 1 s (AogSteerSafety.h). If the bit
+      // means the other thing the motor never "reports enabled" while running, nothing is cut, a line is logged.
+      if (keyaEnable.onHeartbeat(bitRead(KeyaBusReceiveData.buf[7], 0), millis()) && steerSwitch == 0)
+      {
+        Serial.print("\r\nKeya reported disabled for 1 s while steering - motor shut itself off, set AS off");
+        steerSwitch = 1; // turn off AS if motor's internal shutdown triggers
+        currentState = 1;
+        previous = 0;
+      }
+      static bool keyaEnableLogged = false;
+      if (keyaEnable.neverReportedEnabled(millis()))
+      {
+        if (!keyaEnableLogged)
+          Serial.print("\r\nKeya never reported enabled (byte 7 bit 0) since the engage - shutdown check inactive");
+        keyaEnableLogged = true;
+      }
+      else if (keyaEnable.seenEnabled)
+        keyaEnableLogged = false;
+
       // check if there's any motor diag/error data and parse it
       if (KeyaBusReceiveData.buf[7] != 0)
       {
@@ -215,14 +266,9 @@ void KeyaBus_Receive()
         // motor disabled bit
         if (bitRead(KeyaBusReceiveData.buf[7], 0))
         {
-          if (steerSwitch == 0 && keyaMotorStatus == 1)
-          {
-            Serial.print("\r\nMotor disabled");
-            Serial.print(" - set AS off");
-            steerSwitch = 1; // turn off AS if motor's internal shutdown triggers
-            currentState = 1;
-            previous = 0;
-          }
+          // changed: keyaMotorStatus was set from this same bit above, so "disabled and enabled" never held and the
+          // motor's own shutdown never switched autosteer off. The check is above now (keyaEnable.onHeartbeat).
+          Serial.print("\r\nMotor disabled");
         }
         else if (bitRead(KeyaBusReceiveData.buf[7], 1))
         {
@@ -331,7 +377,9 @@ void KeyaBus_Receive()
         printIdAndReply(KeyaBusReceiveData.id, KeyaBusReceiveData.buf);
         Serial.print(" current reply ");
         Serial.print(KeyaBusReceiveData.buf[4]);
-        KeyaCurrentSensorReading = KeyaBusReceiveData.buf[4] * 2.5; // so that AoG's display shows "amps"
+        // changed: the whole signed 32-bit value, its size (either direction), x2.5 so that AoG's display shows
+        // "amps", at most 255 - only byte 4 into an int8_t wrapped negative and the kick-out never came
+        KeyaCurrentSensorReading = aogKeyaCurrent(KeyaBusReceiveData.buf);
         keyaCurrentUpdateTimer -= 100;
         Serial.print(" ave ");
         Serial.print(sensorReading / 2.5); // to print ave in "amps"

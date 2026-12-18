@@ -251,27 +251,16 @@ void relPosDecode() {
 
 //**************************************************************
 
+// changed: through the GNSS bridge (zGnssBridge.ino), so AgIO gets whole NMEA lines and whole binary frames - a
+// 200 byte / line end chunk that began inside a raw frame made AgIO throw away the GGA after it
 void Forward_GPS()
 {
-  while (GPS.available())
+  for (int n = 0; n < 1024 && GPS.available(); n++)
   {
-    char c = GPS.read();
-    nmeaBuffer[count++] = c;
-    if(c == '\n')stringComplete = true;
-    if(count == 200 || stringComplete == true)break;
-  } 
-
-  if(count == 200 || stringComplete == true){ 
-    if (stringComplete == true){  
-      Udp.beginPacket(ipDestination, AOGPort);
-      Udp.write(nmeaBuffer,count);
-      Udp.endPacket();
-    }
-    clearBufferArray();
-    count = 0;
+    gnssForwardFeed(GPS.read());
   }
-  
- }
+  gnssBridgeNetwork();   // the network update and the heading receiver's commands, as in the Panda modes
+}
 
 //**************************************************************
 
@@ -280,15 +269,15 @@ void Forward_Ntrip()
 
 //Check for UDP Packet (Ntrip 2233)
     int NtripSize = NtripUdp.parsePacket();
-    
-    if (NtripSize) 
+
+    // changed: read in pieces of the buffer's size (a datagram longer than the buffer overran it)
+    while (NtripSize > 0)
     {
-        NtripUdp.read(NtripData, NtripSize);
-        //Serial.print("Ntrip Data ="); 
-        //Serial.write(NtripData, sizeof(NtripData)); 
-        //Serial.write(10);
-        //Serial.println("Ntrip Forwarded");
-        if (!gnssBaudSearching()) GPS.write(NtripData, NtripSize);   // added: not while the receiver's speed is searched
+        int n = NtripSize > (int)sizeof(NtripData) ? (int)sizeof(NtripData) : NtripSize;
+        n = NtripUdp.read(NtripData, n);
+        if (n <= 0) break;
+        if (!gnssBaudSearching()) GPS.write(NtripData, n);   // added: not while the receiver's speed is searched
+        NtripSize -= n;
     }
 
 //Check for Radio RTK

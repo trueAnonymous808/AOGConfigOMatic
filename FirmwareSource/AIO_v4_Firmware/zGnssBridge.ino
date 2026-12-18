@@ -96,6 +96,25 @@ void gnssBridgeDualWatch()
     }
 }
 
+// ---- firmware update over the network (added) ----
+
+// erasing / installing stops the loop for seconds: never while the module steers or the tractor moves (PGN 254)
+bool netUpdateAllowed()
+{
+    return watchdogTimer >= WATCHDOG_THRESHOLD && gpsSpeed < 0.5f;
+}
+
+// every steering output off, as when AgOpenGPS stops steering: the driver's enable / relay off and the PWM 0 (the
+// Keya gets its disable command from motorDrive)
+void netUpdateStopOutputs()
+{
+    watchdogTimer = WATCHDOG_FORCE_VALUE;
+    if (steerConfig.CytronDriver) digitalWrite(PWM2_RPWM, steerConfig.IsRelayActiveHigh ? 1 : 0);
+    else digitalWrite(DIR1_RL_ENABLE, 0);
+    pwmDrive = 0;
+    motorDrive();
+}
+
 void gnssBridgeSetup()
 {
     gnss1.begin(1, true, gnssBridgeSend, gnssBridgeText1, gnssBridgeHpr);
@@ -104,7 +123,7 @@ void gnssBridgeSetup()
     gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
     AogGnssPorts::setup(gpsBaud1, &gpsBaud2, SerialGPS, &SerialGPS2, &SerialRTK, baudRTK, gpsPorts, gpsPortNames,
                         sizeof(gpsPorts) / sizeof(gpsPorts[0]));
-    netUpdate.begin("AIO v4 (OTA & RawGNSS), " __DATE__);
+    netUpdate.begin("AIO v4 (OTA & RawGNSS), " __DATE__ " " __TIME__, netUpdateAllowed, netUpdateStopOutputs);
     if (Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
     {
         Serial.print("Ethernet GPS2 command UDP listening to port: ");
