@@ -19,7 +19,7 @@ namespace AOGConfigOMatic.Teensy
         /// <summary>The folder under Firmwares this tab lists ("" = all of them).</summary>
         public string FirmwareFolder { get; set; } = "";
 
-        /// <summary>A folder under Firmwares this tab leaves out ("" = none), e.g. the one another tab shows.</summary>
+        /// <summary>Folders under Firmwares this tab leaves out, separated by ';' ("" = none), e.g. the ones other tabs show.</summary>
         public string ExcludeFolder { get; set; } = "";
 
         /// <summary>Lines shown in the message box when the tab opens, to tell what its firmwares are.</summary>
@@ -64,6 +64,18 @@ namespace AOGConfigOMatic.Teensy
             tvFirmware.ExpandAll();
         }
 
+        private bool IsExcluded(string directory)
+        {
+            foreach (string folder in (ExcludeFolder ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (string.Equals(Path.GetFullPath(directory).TrimEnd('\\'),
+                        Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Firmwares", folder.Trim())).TrimEnd('\\'),
+                        StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
         private void ScanDirectoryForHexFiles(string directoryPath, TreeNodeCollection parentNodes)
         {
             try
@@ -74,11 +86,8 @@ namespace AOGConfigOMatic.Teensy
                 foreach (var subDir in subDirs)
                 {
                     string folderName = Path.GetFileName(subDir);
-                    // the folder another tab shows is left out here
-                    if (!string.IsNullOrEmpty(ExcludeFolder) &&
-                        string.Equals(Path.GetFullPath(subDir).TrimEnd('\\'),
-                            Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Firmwares", ExcludeFolder)).TrimEnd('\\'),
-                            StringComparison.OrdinalIgnoreCase))
+                    // the folders other tabs show are left out here
+                    if (IsExcluded(subDir))
                         continue;
                     TreeNode folderNode = new TreeNode(folderName);
                     folderNode.Tag = null; // Folder node, not a firmware file

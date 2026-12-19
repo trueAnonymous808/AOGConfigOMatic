@@ -81,7 +81,7 @@ The shared parts (`common/AogGnssBridge.h`, `common/AogNetUpdate.h`, `common/Aog
 copies them into each sketch before it builds (open a sketch in the Arduino IDE after one `build.ps1` run, or copy
 them by hand).
 
-`build.ps1` (PowerShell) builds them all and writes the .hex files to `../Firmwares/AgOpenGPS-OTA-RawGNSS`. Once those are
+`build.ps1` (PowerShell) builds them all and writes the .hex files to `../Firmwares/AgOpenGPS-OTA-RawGNSS` (and the OTA-only set to `../Firmwares/AgOpenGPS-OTA`, see below). Once those are
 committed and pushed, the AgIO module configurator (AgIO > Settings > Module configurator) downloads them.
 
 It needs `arduino-cli` with the Teensy package **1.57.3** (these firmwares do not build with 1.58 or later:
@@ -92,3 +92,32 @@ arduino-cli config add board_manager.additional_urls https://www.pjrc.com/teensy
 arduino-cli core install teensy:avr@1.57.3
 arduino-cli lib install SimpleKalmanFilter
 ```
+
+## The OTA-only set (original code plus the network update)
+
+Besides the modified firmwares above, `build.ps1` builds a second set into [`../Firmwares/AgOpenGPS-OTA`](../Firmwares/AgOpenGPS-OTA):
+the **pristine originals plus the firmware update over Ethernet and nothing else** (no GNSS bridge, no raw GNSS, no
+auto-baud / port search, no IMU summary, no steer-safety additions). They are named `... (OTA)`.
+
+| Folder | Original | Built as |
+|---|---|---|
+| `AIO_v4_OTA` | AgOpenGPS Boards `TeensyModules/AIO v4 Firmware/AIO_v4_Firmware`, commit `c8a3da7` | `All-In-One/AIO v4 (OTA).hex` |
+| `Autosteer_gps_teensy_v2_5_OTA` | AgOpenGPS Boards `TeensyModules/AIO v2.5/Firmware/Autosteer_gps_teensy_v2_5`, commit `c8a3da7` | `All-In-One/AIO v2.5 (OTA).hex` |
+| `AIO_v4_CANBUS_OTA` | AgOpenGPS Boards `CANBUS/CANBUS Firmware/AIO_v4_CANBUS_Firmware`, commit `c8a3da7` | `CANBUS/CANBUS All-In-One (OTA).hex`, and with `isAllInOneBoard` off `CANBUS/CANBUS CommonRail (OTA).hex` |
+| `Keya_OTA` | chriskinal/AOG_Teensy_UM982 `eef5719` (see `SOURCE.txt`) | `Keya/Keya (OTA).hex` |
+
+Each folder is the original, byte for byte, with only these differences:
+
+- the main `.ino` is named after its folder (Arduino requires it; for Keya the PlatformIO `src/` was turned into a
+  sketch, nothing else);
+- two lines in the main sketch: `netUpdateSetup();` after the Ethernet start and `netUpdatePoll();` in `loop()`;
+- one new file, `zNetUpdate.ino`: the `AogNetUpdate` object (`common/AogNetUpdate.h`, copied in by `build.ps1`), the
+  name `"<board> (OTA), <build date and time>"`, and the two safety functions the update needs:
+  - allowed only while `watchdogTimer >= WATCHDOG_THRESHOLD` (autosteer off) and `gpsSpeed < 0.5` (the tractor stands),
+    otherwise the update is answered Busy;
+  - right before erasing and installing, the steering outputs are switched off with the original's own variables and
+    functions (`watchdogTimer`, `pwmDrive` + `motorDrive()`, the driver's enable / relay pin; CANBUS:
+    `intendToSteer`, `VBus_Send()`).
+
+AgIO recognises both kinds by the name (` (OTA & RawGNSS), ` or ` (OTA), `), and an `AIO v4 (OTA)` and an
+`AIO v4 (OTA & RawGNSS)` are the same board, so one can be updated over the network into the other.

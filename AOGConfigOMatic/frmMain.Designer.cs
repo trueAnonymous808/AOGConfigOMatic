@@ -45,6 +45,8 @@ namespace AOGConfigOMatic
             this.teensyControl = new AOGConfigOMatic.Teensy.TeensyControl();
             this.tabAogFirmware = new System.Windows.Forms.TabPage();
             this.aogFirmwareControl = new AOGConfigOMatic.Teensy.TeensyControl();
+            this.tabOtaFirmware = new System.Windows.Forms.TabPage();
+            this.otaFirmwareControl = new AOGConfigOMatic.Teensy.TeensyControl();
             this.tabUM982 = new System.Windows.Forms.TabPage();
             this.um982Control = new AOGConfigOMatic.UM982.UM982Control();
             this.tabAgOpenGPS = new System.Windows.Forms.TabPage();
@@ -54,6 +56,7 @@ namespace AOGConfigOMatic
             this.tabGPS.SuspendLayout();
             this.tabTeensy.SuspendLayout();
             this.tabAogFirmware.SuspendLayout();
+            this.tabOtaFirmware.SuspendLayout();
             this.tabUM982.SuspendLayout();
             this.tabAgOpenGPS.SuspendLayout();
             this.SuspendLayout();
@@ -64,6 +67,7 @@ namespace AOGConfigOMatic
             this.tbPages.Controls.Add(this.tabGPS);
             this.tbPages.Controls.Add(this.tabTeensy);
             this.tbPages.Controls.Add(this.tabAogFirmware);
+            this.tbPages.Controls.Add(this.tabOtaFirmware);
             this.tbPages.Controls.Add(this.tabUM982);
             this.tbPages.Controls.Add(this.tabAgOpenGPS);
             this.tbPages.Font = new System.Drawing.Font("Microsoft Sans Serif", 18F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
@@ -112,7 +116,7 @@ namespace AOGConfigOMatic
             this.teensyControl.Name = "teensyControl";
             this.teensyControl.Size = new System.Drawing.Size(720, 539);
             this.teensyControl.TabIndex = 14;
-            this.teensyControl.ExcludeFolder = "AgOpenGPS-OTA-RawGNSS";
+            this.teensyControl.ExcludeFolder = "AgOpenGPS-OTA-RawGNSS;AgOpenGPS-OTA";
             //
             // tabAogFirmware - the AgOpenGPS firmwares modified for AgIO (OTA update, raw GNSS for TDCP)
             //
@@ -141,6 +145,31 @@ namespace AOGConfigOMatic
                 "  - receiver (UM982 / F9P) settings over Ethernet from AgIO's module configurator\n" +
                 "  - any receiver: F9P or UM982, single or dual antenna, found as it runs\n" +
                 "Otherwise they work as the originals. Not tried on a tractor yet.";
+            //
+            // tabOtaFirmware - the original AgOpenGPS firmwares with only the firmware update over Ethernet added
+            //
+            this.tabOtaFirmware.Controls.Add(this.otaFirmwareControl);
+            this.tabOtaFirmware.Location = new System.Drawing.Point(4, 41);
+            this.tabOtaFirmware.Name = "tabOtaFirmware";
+            this.tabOtaFirmware.Padding = new System.Windows.Forms.Padding(3);
+            this.tabOtaFirmware.Size = new System.Drawing.Size(720, 539);
+            this.tabOtaFirmware.TabIndex = 5;
+            this.tabOtaFirmware.Text = "OTA";
+            this.tabOtaFirmware.UseVisualStyleBackColor = true;
+            //
+            // otaFirmwareControl
+            //
+            this.otaFirmwareControl.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.5F);
+            this.otaFirmwareControl.Location = new System.Drawing.Point(0, 0);
+            this.otaFirmwareControl.Margin = new System.Windows.Forms.Padding(7);
+            this.otaFirmwareControl.Name = "otaFirmwareControl";
+            this.otaFirmwareControl.Size = new System.Drawing.Size(720, 539);
+            this.otaFirmwareControl.TabIndex = 14;
+            this.otaFirmwareControl.FirmwareFolder = "AgOpenGPS-OTA";
+            this.otaFirmwareControl.InfoText =
+                "The original AgOpenGPS firmwares with only one thing added (source: FirmwareSource in this repository, GPL-3.0):\n" +
+                "  - firmware update over Ethernet from AgIO (OTA) - only this first time over USB\n" +
+                "Nothing else is changed: no raw GNSS, no receiver search. For those see the OTA & RawGNSS tab.";
             // 
             // tabUM982
             // 
@@ -211,6 +240,7 @@ namespace AOGConfigOMatic
             this.tabGPS.ResumeLayout(false);
             this.tabTeensy.ResumeLayout(false);
             this.tabAogFirmware.ResumeLayout(false);
+            this.tabOtaFirmware.ResumeLayout(false);
             this.tabUM982.ResumeLayout(false);
             this.tabAgOpenGPS.ResumeLayout(false);
             this.ResumeLayout(false);
@@ -227,6 +257,8 @@ namespace AOGConfigOMatic
         private Teensy.TeensyControl teensyControl;
         private TabPage tabAogFirmware;
         private Teensy.TeensyControl aogFirmwareControl;
+        private TabPage tabOtaFirmware;
+        private Teensy.TeensyControl otaFirmwareControl;
         private UM982.UM982Control um982Control;
         private UBlox.UBloxControl uBloxControl;
         private AgOpenGPS.AgOpenGpsControl agOpenGpsControl;

@@ -13,6 +13,9 @@ A helper to easily flash the Teensy and F9P for agOpenGPS
 > own, **OTA & RawGNSS** (the Teensy tab keeps the original ones). AgIO's module configurator downloads them
 > from here; all the other firmwares it takes from the original repository,
 > [lansalot/AOGConfigOMatic](https://github.com/lansalot/AOGConfigOMatic).
+>
+> A second set, [`Firmwares/AgOpenGPS-OTA`](Firmwares/AgOpenGPS-OTA) (tab **OTA**), is the original code with only the firmware
+> update over Ethernet added: AIO v4, AIO v2.5, CANBUS All-In-One and CommonRail, Keya, named `... (OTA)`.
 
 First of all - full credit to https://github.com/luni64/TeensySharp for this excellent library that makes flashing the Teensy super-simple! And to Jaap van den Handel for his excellent F9P configuration code !
 

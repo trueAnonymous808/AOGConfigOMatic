@@ -1,0 +1,3 @@
+chriskinal/AOG_Teensy_UM982 branch Dual-Autoconf-KeyaV2 eef5719a1b56f71b41450584bf6f42d390b7e6ba
+Original sources (src/), unchanged except: AOG_Teensy_UM982.ino renamed to Keya_OTA.ino (Arduino sketch layout), two calls added to it
+(netUpdateSetup / netUpdatePoll) and the new zNetUpdate.ino (firmware update over Ethernet).
