@@ -518,7 +518,7 @@ void VBus_Receive()
               //**Current Wheel Angle & Valve State**
               if (VBusReceiveData.id == 0x0CAC1C13)
               {        
-                    steerAngleActual = float(int16_t(VBusReceiveData.buf[1] << 8| VBusReceiveData.buf[0])) / 100; 
+                    steerAngleCan = float(int16_t(VBusReceiveData.buf[1] << 8| VBusReceiveData.buf[0])) / 100; 
                     steeringValveReady = (VBusReceiveData.buf[2]);
                     pwmDisplay = (VBusReceiveData.buf[3]);
                     pressureReading = (VBusReceiveData.buf[4]);

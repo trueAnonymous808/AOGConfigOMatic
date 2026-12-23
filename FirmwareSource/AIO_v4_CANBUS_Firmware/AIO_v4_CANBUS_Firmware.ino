@@ -324,6 +324,7 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
   
   //steering variables
   float steerAngleActual = 0;
+  float steerAngleCan = 0;   // added: Brand 7, the angle as the CAN message brought it (Ackermann and map not in it yet)
   float steerAngleMeasured = 0;   // added: the tractor's measured angle (estCurve), sent to AgOpenGPS in PGN 253
   float steerAngleSetPoint = 0; //the desired angle from AgOpen
   int16_t steeringPosition = 0; //from steering sensor
@@ -732,6 +733,9 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
           if (Brand == 7)
           {
               //Ackerman fix
+              // changed: from the received angle every time. A loop without a new message took the Ackermann of the last
+              // result again, so a left angle shrank (or grew) from loop to loop.
+              steerAngleActual = steerAngleCan;
               if (steerAngleActual < 0) steerAngleActual = (steerAngleActual * steerSettings.AckermanFix);
 
               //Map WAS
