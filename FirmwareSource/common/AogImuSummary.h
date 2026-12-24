@@ -148,3 +148,28 @@ private:
         p[i++] = (uint8_t)((uint16_t)s >> 8);
     }
 };
+
+// The I2C BNO08x read: a few packets a time (it sends two reports, the newest of each is kept). A sensor that started
+// again by itself (a dip of its supply, a knock on the plug) has forgotten what to report and stays silent, and the last
+// heading and roll would go on for good: it is told anew when it says so, or after a second without a reading.
+struct AogImuReader
+{
+    static const uint32_t SilentMs = 1000;
+    uint32_t lastMs = 0;
+    bool any = false;
+
+    template <class Imu> bool read(Imu& imu, uint16_t reportMs, uint32_t nowMs)
+    {
+        if (!any) { any = true; lastMs = nowMs; imu.hasReset(); }   // (the reset of the start itself)
+        bool got = false;
+        for (int k = 0; k < 3 && imu.dataAvailable(); k++) got = true;
+        if (got) lastMs = nowMs;
+        if (imu.hasReset() || nowMs - lastMs >= SilentMs)
+        {
+            imu.enableGameRotationVector(reportMs);
+            imu.enableAccelerometer(reportMs);
+            lastMs = nowMs;
+        }
+        return got;
+    }
+};

@@ -13,8 +13,46 @@ static std::vector<uint8_t> out;
 static void onSend(const uint8_t* d, size_t n) { out.assign(d, d + n); }
 static int16_t i16(int at) { return (int16_t)(out[at] | (out[at + 1] << 8)); }
 
+// a BNO08x that forgets its reports when it starts again, as the real one does
+struct FakeImu
+{
+    int waiting = 0, enabled = 0;
+    bool rotation = false, acceleration = false, reset = false;
+    void startsAgain(bool told) { rotation = acceleration = false; waiting = 0; reset = told; }
+    void turn() { waiting += rotation + acceleration; }
+    bool dataAvailable() { if (waiting == 0) return false; waiting--; return true; }
+    bool hasReset() { bool r = reset; reset = false; return r; }
+    void enableGameRotationVector(uint16_t) { rotation = true; enabled++; }
+    void enableAccelerometer(uint16_t) { acceleration = true; }
+};
+
 int main()
 {
+    {
+        std::printf("BNO08x: started again by itself it is told anew what to report\n");
+        FakeImu imu;
+        AogImuReader reader;
+        imu.enableGameRotationVector(20);
+        imu.enableAccelerometer(20);
+        uint32_t t = 1000;
+        for (int i = 0; i < 100; i++) { t += 20; imu.turn(); CHECK(reader.read(imu, 20, t)); }
+        CHECK(imu.enabled == 1);                      // left alone while it works
+        imu.startsAgain(true);
+        t += 20; CHECK(!reader.read(imu, 20, t));
+        t += 20; imu.turn(); CHECK(reader.read(imu, 20, t));
+        CHECK(imu.enabled == 2);
+
+        // its message lost: a second without a reading, and then once a second only
+        imu.startsAgain(false);
+        for (int i = 0; i < 49; i++) { t += 20; imu.turn(); reader.read(imu, 20, t); }
+        CHECK(imu.enabled == 2);
+        for (int i = 0; i < 3; i++) { t += 20; imu.turn(); reader.read(imu, 20, t); }
+        CHECK(imu.enabled == 3 && imu.rotation && imu.acceleration);
+
+        // no answer at all: not asked over and over
+        for (int i = 0; i < 500; i++) { t += 20; imu.startsAgain(false); reader.read(imu, 20, t); }
+        CHECK(imu.enabled >= 11 && imu.enabled <= 14);
+    }
     {
         std::printf("no readings: nothing sent\n");
         AogImuSummary s;
