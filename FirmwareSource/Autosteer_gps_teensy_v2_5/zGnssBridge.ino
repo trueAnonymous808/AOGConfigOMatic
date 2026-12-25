@@ -52,6 +52,28 @@ bool imuSummaryI2cAvailable()
     return imuReader.read(bno08x, REPORT_INTERVAL, millis());
 }
 
+// TM171 IMU (added, AogTm171.h): found in the heading receiver's socket (whether these boards have a serial IMU port is
+// not known); once taken it is the IMU, in the variables the I2C BNO08x fills. Silent: no IMU, until it sends again.
+void imuTm171Poll()
+{
+    if (AogTm171Ports::poll(watchdogTimer < WATCHDOG_THRESHOLD, false))
+    {
+        imuSummary.restart();
+        useCMPS = false;
+    }
+    AogTm171Reading r;
+    if (tm171.next(r))
+    {
+        yaw = (int16_t)(r.headingDeg * 10);
+        correctionHeading = (r.headingDeg > 180 ? r.headingDeg - 360 : r.headingDeg) * DEG_TO_RAD;
+        roll = (steerConfig.IsUseY_Axis ? r.pitchDeg : r.rollDeg) * 10;
+        pitch = (steerConfig.IsUseY_Axis ? r.rollDeg : r.pitchDeg) * 10;
+        imuSummary.add(r.headingDeg, roll * 0.1f, 3);
+    }
+    if (tm171.used()) useBNO08x = tm171.alive(millis());
+    AogTm171Ports::fellSilent();
+}
+
 void gnssBridgeText1(char c)
 {
     parser << c;
@@ -121,6 +143,7 @@ void gnssBridgeSetup()
     gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
     AogGnssPorts::setup(gpsBaud1, &gpsBaud2, SerialGPS, &SerialGPS2, &SerialRTK, baudRTK, gpsPorts, gpsPortNames,
                         sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+    AogTm171Ports::setup(nullptr, &SerialGPS2, &gpsBaud2);
 #ifdef ARDUINO_TEENSY41
     if (Ethernet_running) netUpdate.begin("AIO v2.5 (OTA & RawGNSS), " __DATE__ " " __TIME__, netUpdateAllowed, netUpdateStopOutputs);
     if (Ethernet_running && Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
@@ -139,6 +162,7 @@ void gnssBridgeFeed1(uint8_t b)
 
 void gnssBridgeFeed2(uint8_t b)
 {
+    AogTm171Ports::heard(b);
     gpsBaud2.feed(b);
     gnss2.feed(b);
 }

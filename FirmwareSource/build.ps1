@@ -15,7 +15,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $outRaw = Join-Path $here '..\Firmwares\AgOpenGPS-OTA-RawGNSS'
 $outOta = Join-Path $here '..\Firmwares\AgOpenGPS-OTA'
 $build = Join-Path $env:TEMP 'aog-teensy-build'
-$shared = 'AogGnssBridge.h', 'AogNetUpdate.h', 'AogImuSummary.h', 'AogGnssAutoBaud.h', 'AogGnssPorts.h', 'AogSteerSafety.h'   # common\, copied into each sketch
+$shared = 'AogGnssBridge.h', 'AogNetUpdate.h', 'AogImuSummary.h', 'AogGnssAutoBaud.h', 'AogGnssPorts.h', 'AogTm171.h', 'AogTm171Ports.h', 'AogSteerSafety.h'   # common\, copied into each sketch
 $sharedOta = 'AogNetUpdate.h'   # the OTA-only sketches (original code + firmware update) use this one only
 
 # the host tests of the shared parts first: a failing test stops the build before any .hex is written

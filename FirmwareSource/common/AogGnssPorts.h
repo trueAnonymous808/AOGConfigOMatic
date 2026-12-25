@@ -35,6 +35,7 @@ namespace AogGnssPorts
     static HardwareSerial* list[MaxPorts];
     static const char* names[MaxPorts];
     static uint8_t count = 0;
+    static HardwareSerial* reserved = nullptr;    // no receiver there but something else (an IMU in its socket)
     static uint8_t saved = 0;
     static uint32_t gps2Items = 0, gps2SeenMs = 0, gps2Gga = 0, gps2GgaMs = 0;
     static uint8_t spareRx[8192];                 // receive buffer of a free port while the receiver is there
@@ -69,6 +70,7 @@ namespace AogGnssPorts
     {
         if (index >= count) return false;
         HardwareSerial* next = list[index];
+        if (reserved != nullptr && next == reserved) return false;
         if (gps2 != nullptr && next == *gps2 && headingAlive()) return false;   // the heading receiver is there
         if (next == *gps) return true;
         release(*gps);
@@ -161,6 +163,9 @@ namespace AogGnssPorts
     // the radio input may be read: the position receiver is not on the radio's port
     static bool radioFree() { return gps == nullptr || radio == nullptr || *gps != radio; }
 
-    // the heading receiver's port may be read: the position receiver (or its search) is not on it
-    static bool gps2Free() { return gps == nullptr || gps2 == nullptr || *gps != *gps2; }
+    // the port is something else's from now on: neither receiver is looked for there, nothing is written to it
+    static void reserve(HardwareSerial* p) { reserved = p; }
+
+    // the heading receiver's port may be read: the position receiver (or its search) is not on it, nor something else
+    static bool gps2Free() { return gps == nullptr || gps2 == nullptr || (*gps != *gps2 && (reserved == nullptr || *gps2 != reserved)); }
 }

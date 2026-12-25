@@ -122,6 +122,7 @@ void gnssBridgeSetup()
     gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
     AogGnssPorts::setup(gpsBaud1, &gpsBaud2, SerialGPS, &SerialGPS2, &SerialRTK, baudRTK, gpsPorts, gpsPortNames,
                         sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+    AogTm171Ports::setup(SerialIMU, &SerialGPS2, &gpsBaud2);
     netUpdate.begin("AIO v4 (OTA & RawGNSS), " __DATE__ " " __TIME__, netUpdateAllowed, netUpdateStopOutputs);
     if (Eth_udpGps2Cmd.begin(AOGGps2CmdPort))
     {
@@ -138,6 +139,7 @@ void gnssBridgeFeed1(uint8_t b)
 
 void gnssBridgeFeed2(uint8_t b)
 {
+    AogTm171Ports::heard(b);
     gpsBaud2.feed(b);
     gnss2.feed(b);
 }

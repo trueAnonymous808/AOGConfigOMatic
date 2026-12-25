@@ -14,7 +14,9 @@ otherwise.
 All of them are GPL-3.0, as their originals; these modified sources are published with the firmwares built from them.
 
 The other firmwares Config-O-Matic offers (Keya variants, the TM171 CANBUS betas, the brand fixes, the utilities)
-have no published source that could be found, so there is no modified version of them.
+have no modified version here. Sources of firmwares with a TM171 are published elsewhere, for example
+[gunicsba/AgOpenGPS_Boards](https://github.com/gunicsba/AgOpenGPS_Boards) (branch `TM171_univ`, GPL-3.0). The TM171
+reader here (`common/AogTm171.h`) is written anew from the packet format.
 
 ## What was added
 
@@ -56,6 +58,20 @@ have no published source that could be found, so there is no modified version of
     saved, receiver restarted, unplugged for a moment); only then on the other ports. The USB serial log
     says where it was found.
   Host tests with a simulated receiver: `tests\run-tests.ps1` (needs a host g++, e.g. MSYS2).
+- `common/AogTm171.h`, `common/AogTm171Ports.h`: a SYD TM171 IMU is found by itself, nothing to set:
+  - on the serial IMU port (Serial5, 115200 baud; AIO v4, Keya, both CANBUS), and in the socket of the heading
+    receiver when none is there (an adapter in the free F9P socket; AIO v4, Keya, CANBUS All-In-One, AIO v2.5). When the
+    position receiver is found in the heading receiver's socket, the TM171 is found in the position receiver's;
+  - taken after three good packets (CRC-16), never while the module steers. The first time in a receiver's socket this
+    takes up to about half a minute; the place is kept in EEPROM (byte 302), and the next start has it at once;
+  - once taken it is the IMU until the next start, also when a BNO08x is on the board. Silent for 0.5 s: no IMU
+    heading and no roll, until it sends again;
+  - its yaw goes on as it is (0..360), its roll as the roll, or its pitch when "Y axis" is set in AgOpenGPS;
+    the direction of the yaw and the sign of the roll **have not been tried on a real TM171 with these firmwares yet**.
+- Keya: a BNO08x in RVC (serial) mode on Serial5 is read as well, as in the AiO firmware (I2C first). Serial5 is only
+  listened to, its TX pin is let go.
+- AIO v4 with a dual antenna and an I2C BNO08x: the IMU's readings no longer overwrite the dual heading and roll that
+  wait for the PAOGI sentence.
 - `zGnssBridge.ino` in each sketch: the glue. Bytes for the position receiver come on the NTRIP port 2233 as before;
   for the heading receiver (GPS2, dual F9P) on UDP port 2234.
 - The position receiver's serial receive buffer is 8 KB (raw measurements make the stream several times larger),
@@ -77,7 +93,7 @@ roll field, or the pitch when the roll field is 0. **Not tried on a tractor yet*
 
 ## Building
 
-The shared parts (`common/AogGnssBridge.h`, `common/AogNetUpdate.h`, `common/AogImuSummary.h`, `common/AogGnssAutoBaud.h`, `common/AogGnssPorts.h`) are kept only in `common/`; `build.ps1`
+The shared parts (`common/AogGnssBridge.h`, `common/AogNetUpdate.h`, `common/AogImuSummary.h`, `common/AogGnssAutoBaud.h`, `common/AogGnssPorts.h`, `common/AogTm171.h`, `common/AogTm171Ports.h`) are kept only in `common/`; `build.ps1`
 copies them into each sketch before it builds (open a sketch in the Arduino IDE after one `build.ps1` run, or copy
 them by hand).
 

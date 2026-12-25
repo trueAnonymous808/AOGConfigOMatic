@@ -234,8 +234,8 @@ void imuHandler()
   else
   {
     itoa(65535, imuHeading, 10);
-    itoa(0, imuPitch, 10);
-    itoa(0, imuRoll, 10);
+    itoa(imuLost() ? 32767 : 0, imuPitch, 10);   // changed: an IMU that fell silent: no roll, rather than level
+    itoa(imuLost() ? 32767 : 0, imuRoll, 10);
   }
   itoa(0, imuYawRate, 10);
   return;

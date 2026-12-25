@@ -29,7 +29,7 @@ void gpsBaudLog2(const char* text, uint32_t value) { Serial.print("GPS2 "); Seri
 // Port search (added, AogGnssPorts.h): when the position receiver is not on Serial7 (a board wired another way than
 // the AiO), it is looked for on the other serial ports this firmware leaves free or knows. Not Serial4 (16/17: Wire1),
 // Serial6 (24/25: pin 24 is the pressure sensor, A10), Serial8 (34/35: pin 34 is the work switch) or Serial5 (20/21:
-// wired to the IMU socket on the AiO board, for the BNO085 in RVC mode - driving its TX pin may disturb the I2C IMU).
+// the IMU socket on the AiO board: a TM171 or a BNO085 in RVC mode is listened for there).
 // On all but Serial7 the search only listens (Serial1 = pins 0/1 is CAN2 on the AiO board).
 HardwareSerial* const gpsPorts[] = { &Serial7, &Serial2, &Serial1, &Serial3 };
 const char* const gpsPortNames[] = { "Serial7", "Serial2", "Serial1", "Serial3" };
@@ -49,6 +49,52 @@ AogImuReader imuReader;
 bool imuSummaryI2cAvailable()
 {
     return imuReader.read(bno08x, REPORT_INTERVAL, millis());
+}
+
+// TM171 IMU (added, AogTm171.h): found on Serial5 or in the heading receiver's socket; once taken it is the IMU, in the
+// variables the I2C BNO08x fills. Silent: no IMU, until it sends again.
+void imuTm171Poll()
+{
+    if (AogTm171Ports::poll(watchdogTimer < WATCHDOG_THRESHOLD, bnoI2C))
+    {
+        imuSummary.restart();
+    }
+    AogTm171Reading r;
+    if (tm171.next(r))
+    {
+        yaw = (int16_t)(r.headingDeg * 10);
+        correctionHeading = (r.headingDeg > 180 ? r.headingDeg - 360 : r.headingDeg) * DEG_TO_RAD;
+        roll = (steerConfig.IsUseY_Axis ? r.pitchDeg : r.rollDeg) * 10;
+        pitch = (steerConfig.IsUseY_Axis ? r.rollDeg : r.pitchDeg) * 10;
+        imuSummary.add(r.headingDeg, roll * 0.1f, 3);
+    }
+    if (tm171.used()) useBNO08x = tm171.alive(millis());
+    AogTm171Ports::fellSilent();
+}
+
+// added: the serial IMU port: a TM171, or a BNO08x in RVC mode when none answered on I2C
+void imuSerialPoll()
+{
+    imuTm171Poll();
+    if (tm171.used() || bnoI2C) return;
+    if (rvc.read(&bnoData))
+    {
+        rvcSeenMs = millis();
+        float h = bnoData.yawX100 * 0.01f;
+        correctionHeading = h * DEG_TO_RAD;
+        if (h < 0) h += 360;
+        yaw = bnoData.yawX10;
+        roll = steerConfig.IsUseY_Axis ? bnoData.rollX10 : bnoData.pitchX10;   // the axes as in the AiO firmware
+        pitch = steerConfig.IsUseY_Axis ? bnoData.pitchX10 : bnoData.rollX10;
+        imuSummary.add(h, roll * 0.1f, 1, bnoData.accX * MILLI_G_TO_MS2, bnoData.accY * MILLI_G_TO_MS2, bnoData.accZ * MILLI_G_TO_MS2);
+    }
+    useBNO08x = rvcSeenMs != 0 && millis() - rvcSeenMs <= AogTm171::SilentMs;
+}
+
+// there was a serial IMU and it does not send now
+bool imuLost()
+{
+    return !useBNO08x && (tm171.used() || rvcSeenMs != 0);
 }
 
 void gnssBridgeText1(char c)
@@ -131,6 +177,7 @@ void gnssBridgeSetup()
     gpsBaud2.begin(baudGPS, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
     AogGnssPorts::setup(gpsBaud1, &gpsBaud2, SerialGPS, &SerialGPS2, &SerialRTK, baudRTK, gpsPorts, gpsPortNames,
                         sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+    AogTm171Ports::setup(&Serial5, &SerialGPS2, &gpsBaud2);
     if (Ethernet_running)
     {
         netUpdate.begin(FIRMWARE_NAME ", " __DATE__ " " __TIME__, netUpdateAllowed, netUpdateStopOutputs);
@@ -173,6 +220,7 @@ void gnssBridgeReceive()
         for (int n = 0; n < 512 && SerialGPS2->available(); n++)
         {
             uint8_t b = SerialGPS2->read();
+            AogTm171Ports::heard(b);
             gpsBaud2.feed(b);
             gnss2.feed(b);
         }

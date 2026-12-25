@@ -14,6 +14,13 @@ Each works with a single F9P or UM982, a UM982 dual antenna and two F9Ps for dua
 it runs: dual mode while a fixed dual heading comes, the single antenna way otherwise. The receiver is set up on its
 own (Config-O-Matic or AgIO's module configurator); the firmware does not need to know.
 
+The IMU is found by itself too: a BNO08x (I2C, or serial RVC mode except on v2.5) or a SYD TM171 at 115200 baud. The
+TM171 may be on the serial IMU port (not on v2.5) or, on an adapter, in the free F9P socket of the board (not on the
+CommonRail board). With both on the board the TM171 is used. The first time it may take up to about half a minute in an
+F9P socket, later it is there at once.
+**The TM171 has not been tried on a real one with these firmwares yet**: check that the IMU heading grows when turning
+right and that the roll is positive when the right side is lower.
+
 What is added to each:
 
 - raw measurements of the position receiver (RTCM 3 MSM and ephemerides, u-blox RXM-RAWX / RXM-SFRBX) go to AgIO

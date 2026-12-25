@@ -30,6 +30,7 @@
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
 #include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+#include "AogTm171Ports.h"   // added: a TM171 IMU found on the serial IMU port or in a receiver's socket
 #include "AogSteerSafety.h"  // added: time-based watchdog, WAS checks, Keya current / enable / link
 const bool legacyPortSwap = false;   // added: the old Serial2 / Serial7 swap, replaced by the port search
 AogImuSummary imuSummary;
@@ -671,8 +672,10 @@ void loop()
       useDual = false;
     }
 
+    imuTm171Poll();   // added
+
     //Read BNO
-    if((systick_millis_count - READ_BNO_TIME) > REPORT_INTERVAL && useBNO08x)
+    if(!tm171.used() && (systick_millis_count - READ_BNO_TIME) > REPORT_INTERVAL && useBNO08x)
     {
       READ_BNO_TIME = systick_millis_count;
       readBNO();

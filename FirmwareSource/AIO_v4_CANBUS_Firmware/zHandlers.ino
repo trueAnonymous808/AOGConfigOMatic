@@ -121,8 +121,8 @@ void GGA_Handler() //Rec'd GGA
     else
     {
         itoa(0, imuYawRate, 10);
-        itoa(0, imuRoll, 10);
-        itoa(0, imuPitch, 10);
+        itoa(tm171.used() ? 32767 : 0, imuRoll, 10);    // changed: a TM171 that fell silent: no roll, rather than level
+        itoa(tm171.used() ? 32767 : 0, imuPitch, 10);
         itoa(65535, imuHeading, 10);       //65535 is max value to stop AgOpen using IMU in Panda
         BuildNmea();
     }

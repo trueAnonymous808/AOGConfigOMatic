@@ -13,6 +13,7 @@
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to the GPS mode's speed
 #include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+#include "AogTm171Ports.h"   // added: a TM171 IMU found on the serial IMU port or in a receiver's socket
 #include "AogSteerSafety.h"  // added: time-based watchdog, WAS checks, Keya current / enable / link
 AogImuSummary imuSummary;
 
@@ -266,6 +267,8 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
   // booleans to see what mode BNO08x
   bool useBNO08x = false;
   bool useBNO08xRVC = false;
+  bool bnoI2C = false;      // added: the BNO08x answered on I2C
+  AogTm171Tee imuPortTee;   // added: SerialIMU, read by the BNO08x's and the TM171's reader
 
   // BNO08x address variables to check where it is
   const uint8_t bno08xAddresses[] = {0x4A,0x4B};
@@ -420,7 +423,8 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
   }*/
 
     SerialIMU->begin(115200);
-    rvc.begin(SerialIMU);
+    imuPortTee.begin(SerialIMU);
+    rvc.begin(&imuPortTee);   // changed: through the tee, so a TM171 on this port is heard too
 
     // Check for i2c BNO08x
     uint8_t error;
@@ -466,6 +470,7 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
         if (useBNO08x) break;
       }
 
+      bnoI2C = useBNO08x;   // added
       if (!useBNO08x)
       {
           static elapsedMillis rvcBnoTimer = 0;
@@ -857,7 +862,12 @@ boolean intendToSteer = 0;        //Do We Intend to Steer?
     //--CAN--End-----
 
     //**GPS**
-      if (useBNO08x)
+      imuTm171Poll();   // added
+      if (tm171.used())
+      {
+          // (the TM171 is the IMU)
+      }
+      else if (useBNO08x)
       {
           Read_IMU();
       }

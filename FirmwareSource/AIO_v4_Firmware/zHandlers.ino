@@ -78,7 +78,7 @@ void GGA_Handler() //Rec'd GGA
        dualReadyGGA = true;
     }
 
-    else if (useBNO08xRVC || useBNO08xI2C)
+    else if (imuPresent())
     {
         BuildNmea();           //Build & send data GPS data to AgIO (Both Dual & Single)
         dualReadyGGA = false;  //Force dual GGA ready false because we just sent it to AgIO based off the IMU data
@@ -89,11 +89,12 @@ void GGA_Handler() //Rec'd GGA
         }
     }
 
-    else if (!useDual && !useBNO08xRVC && !useBNO08xI2C) 
+    else
     {
         digitalWrite(GPSRED_LED, blink);   //Flash red GPS LED, we have GGA but no IMU or dual
         digitalWrite(GPSGREEN_LED, LOW);   //Make sure the Green LED is OFF
         itoa(65535, imuHeading, 10);       //65535 is max value to stop AgOpen using IMU in Panda
+        if (tm171.used()) { itoa(32767, imuRoll, 10); itoa(32767, imuPitch, 10); }   // added: silent, no roll either
         BuildNmea();
     }
     
@@ -160,6 +161,39 @@ void imuHandler()
     }
 }
 
+// TM171 IMU (added, AogTm171.h): found on the serial IMU port or in the heading receiver's socket; once taken it is the
+// IMU. Silent: no IMU, until it sends again.
+bool imuPresent()
+{
+    return tm171.used() ? tm171.alive(millis()) : useBNO08xRVC || useBNO08xI2C;
+}
+
+void imuTm171Poll()
+{
+    // (the BNO08x's reader reads the serial IMU port until then, and the TM171's hears it all)
+    if (AogTm171Ports::poll(watchdogTimer < WATCHDOG_THRESHOLD, false))
+    {
+        imuSummary.restart();
+        useBNO08xRVC = false;
+    }
+    AogTm171Reading r;
+    if (tm171.next(r))
+    {
+        yaw = (int16_t)(r.headingDeg * 10);
+        roll = (steerConfig.IsUseY_Axis ? r.pitchDeg : r.rollDeg) * 10;
+        pitch = (steerConfig.IsUseY_Axis ? r.rollDeg : r.pitchDeg) * 10;
+        if (!useDual)
+        {
+            itoa(yaw, imuHeading, 10);
+            itoa(pitch, imuPitch, 10);
+            itoa(roll, imuRoll, 10);
+            itoa(0, imuYawRate, 10);
+        }
+        imuSummary.add(r.headingDeg, roll * 0.1f, 3);
+    }
+    AogTm171Ports::fellSilent();
+}
+
 void readBNO()
 {
     if (imuSummaryI2cAvailable())   // (added: two reports now)
@@ -208,9 +242,13 @@ void readBNO()
             roll = atan2(t0, t1) * RAD_TO_DEG_X_10;
         }
 
-        itoa(yaw, imuHeading, 10);
-        itoa(pitch, imuPitch, 10);
-        itoa(roll, imuRoll, 10);
+        // changed: not with a dual antenna - its heading and roll (degrees) wait there for the PAOGI
+        if (!useDual)
+        {
+            itoa(yaw, imuHeading, 10);
+            itoa(pitch, imuPitch, 10);
+            itoa(roll, imuRoll, 10);
+        }
         imuSummary.add(imuSumHeading, roll * 0.1f, 2, bno08x.getAccelX(), bno08x.getAccelY(), bno08x.getAccelZ());   // added
         itoa(0, imuYawRate, 10);
     }

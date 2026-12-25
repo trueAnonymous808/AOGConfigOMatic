@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $env:PATH = (Split-Path -Parent $Gxx) + ';' + $env:PATH
 
-foreach ($test in 'AutoBaudTests', 'BridgeTests', 'NetUpdateTests', 'ImuSummaryTests', 'SteerSafetyTests') {
+foreach ($test in 'AutoBaudTests', 'BridgeTests', 'NetUpdateTests', 'ImuSummaryTests', 'Tm171Tests', 'PortsTests', 'SteerSafetyTests') {
     Write-Host "== $test"
     $exe = Join-Path $env:TEMP "aog-$test.exe"
     # compiler warnings come on stderr: Windows PowerShell 5.1 would stop on them with 'Stop'; the exit code decides

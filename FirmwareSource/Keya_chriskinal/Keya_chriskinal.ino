@@ -9,11 +9,13 @@
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
 #include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+#include "AogTm171Ports.h"   // added: a TM171 IMU found on the serial IMU port or in a receiver's socket
 #include "AogSteerSafety.h"  // added: time-based watchdog, WAS checks, Keya current / enable / link
 AogImuSummary imuSummary;
 #define FIRMWARE_NAME "Keya (OTA & RawGNSS)"
 #include <Wire.h>
 #include "BNO08x_AOG.h"
+#include "BNO_RVC.h"         // added: a BNO08x in RVC (serial) mode on Serial5, as in the AiO firmware
 #include <FlexCAN_T4.h>
 // Ethernet Options (Teensy 4.1 Only)
 #ifdef ARDUINO_TEENSY41
@@ -138,6 +140,11 @@ bool dualReadyRelPos = false;
 
 // booleans to see if we are using BNO08x
 bool useBNO08x = false;
+bool bnoI2C = false;      // added: the BNO08x answered on I2C
+BNO_rvc rvc = BNO_rvc();  // added: a BNO08x in RVC mode, or a TM171, on Serial5
+BNO_rvcData bnoData;
+AogTm171Tee imuPortTee;
+uint32_t rvcSeenMs = 0;
 
 // BNO08x address variables to check where it is
 const uint8_t bno08xAddresses[] = {0x4A, 0x4B};
@@ -482,6 +489,15 @@ void setup()
   }
 
   delay(100);
+  bnoI2C = useBNO08x;   // added
+
+  // added: the serial IMU port. Only listened to: the TX pin is let go, it is wired to the IMU socket on the AiO board
+  // and would disturb an I2C IMU there.
+  Serial5.begin(115200);
+  pinMode(20, INPUT);
+  imuPortTee.begin(&Serial5);
+  rvc.begin(&imuPortTee);
+
   Serial.print("useBNO08x = ");
   Serial.println(useBNO08x);
 
@@ -595,8 +611,10 @@ void loop()
     dualReadyRelPos = false;
   }
 
+  imuSerialPoll();   // added: a TM171, or a BNO08x in RVC mode
+
   // Read BNO
-  if ((systick_millis_count - READ_BNO_TIME) > REPORT_INTERVAL && useBNO08x)
+  if (bnoI2C && !tm171.used() && (systick_millis_count - READ_BNO_TIME) > REPORT_INTERVAL && useBNO08x)
   {
     READ_BNO_TIME = systick_millis_count;
     readBNO();

@@ -131,6 +131,27 @@ bool imuSummaryI2cAvailable()
     return imuReader.read(bno08x, GYRO_LOOP_TIME, millis());
 }
 
+// TM171 IMU (added, AogTm171.h): found on the serial IMU port or, on the All-In-One board, in the heading receiver's
+// socket; once taken it is the IMU, in the variables the I2C BNO08x fills. Silent: no IMU, until it sends again.
+void imuTm171Poll()
+{
+    if (AogTm171Ports::poll(watchdogTimer < WATCHDOG_THRESHOLD, bnoI2C))
+    {
+        imuSummary.restart();
+        useBNO08xRVC = false;
+    }
+    AogTm171Reading r;
+    if (tm171.next(r))
+    {
+        yaw = (int16_t)(r.headingDeg * 10);
+        roll = (steerConfig.IsUseY_Axis ? r.pitchDeg : r.rollDeg) * 10;
+        pitch = (steerConfig.IsUseY_Axis ? r.rollDeg : r.pitchDeg) * 10;
+        imuSummary.add(r.headingDeg, roll * 0.1f, 3);
+    }
+    if (tm171.used()) useBNO08x = tm171.alive(millis());
+    AogTm171Ports::fellSilent();
+}
+
 void gnssBridgeText1(char c)
 {
     parser << c;
@@ -200,9 +221,11 @@ void gnssBridgeSetup()
         gpsBaud2.begin(gpsTarget, false, gpsBaud2Begin, gpsBaud2Write, gpsBaudLog2, millis());
         AogGnssPorts::setup(gpsBaud1, &gpsBaud2, gpsPort, &gpsDualPort, &GPS_RTK, RTK_Baud, gpsPorts, gpsPortNames,
                             sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+        AogTm171Ports::setup(SerialIMU, &gpsDualPort, &gpsBaud2);
 #else
         AogGnssPorts::setup(gpsBaud1, nullptr, gpsPort, nullptr, &GPS_RTK, RTK_Baud, gpsPorts, gpsPortNames,
                             sizeof(gpsPorts) / sizeof(gpsPorts[0]));
+        AogTm171Ports::setup(SerialIMU, nullptr, nullptr);
 #endif
     }
     netUpdate.begin("CANBUS All-In-One (OTA & RawGNSS), " __DATE__ " " __TIME__, netUpdateAllowed, netUpdateStopOutputs);
@@ -223,6 +246,7 @@ void gnssBridgeFeed1(uint8_t b)
 
 void gnssBridgeFeed2(uint8_t b)
 {
+    AogTm171Ports::heard(b);
     gpsBaud2.feed(b);
     gnss2.feed(b);
 }

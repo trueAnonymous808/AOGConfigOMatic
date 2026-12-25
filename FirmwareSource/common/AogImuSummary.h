@@ -12,7 +12,7 @@
 //     int16  fastest roll change over 50 ms or more, deg/s x10 (signed)
 //     int16  heading of the last sample, deg x10
 //     uint16 interval covered, ms
-//     uint8  samples                       uint8 IMU: 1 BNO085 serial (RVC), 2 BNO085 I2C
+//     uint8  samples                       uint8 IMU: 1 BNO085 serial (RVC), 2 BNO085 I2C, 3 TM171
 //     uint32 the module's time since it was switched on, ms (AgOpenGPS tells by it whether the IMU went on
 //            counting the turns while the tablet was off: then the heading at the start is known anywhere)
 //     int16  x3 acceleration along the IMU's x, y, z, m/s2 x100, averaged (gravity in it; 32767: none) -
@@ -116,6 +116,13 @@ public:
         for (int j = 2; j < i; j++) crc += p[j];
         p[i++] = crc;
         sendFn(p, (size_t)i);
+        clear();
+    }
+
+    // another IMU from now on: its first heading is no turn from the old one's last
+    void restart()
+    {
+        havePrev = haveRef = false;
         clear();
     }
 

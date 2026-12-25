@@ -93,6 +93,7 @@ void GGA_Handler() //Rec'd GGA
         digitalWrite(GPSRED_LED, blink);   //Flash red GPS LED, we have GGA but no IMU or dual
         digitalWrite(GPSGREEN_LED, LOW);   //Make sure the Green LED is OFF
         itoa(65535, imuHeading, 10);       //65535 is max value to stop AgOpen using IMU in Panda
+        if (tm171.used()) { itoa(32767, imuRoll, 10); itoa(32767, imuPitch, 10); }   // added: silent, no roll either
         BuildNmea();
     }
     

@@ -29,6 +29,7 @@
 #include "AogImuSummary.h"   // added: what the IMU did between two fixes, to AgOpenGPS (PGN 0xB2)
 #include "AogGnssAutoBaud.h" // added: the receivers found at any speed and set to baudGPS
 #include "AogGnssPorts.h"    // added: the receiver looked for on the other serial ports too
+#include "AogTm171Ports.h"   // added: a TM171 IMU found on the serial IMU port or in a receiver's socket
 #include "AogSteerSafety.h"  // added: time-based watchdog, WAS checks, Keya current / enable / link
 AogImuSummary imuSummary;
 
@@ -72,6 +73,7 @@ BNO_rvcData bnoData;
 elapsedMillis bnoTimer;
 bool bnoTrigger = false;
 bool useBNO08xRVC = false;
+AogTm171Tee imuPortTee;   // added: SerialIMU, read by the BNO08x's and the TM171's reader
 
 //I2C BNO085
 #define i2cBNO_REPORT_INTERVAL 20
@@ -205,7 +207,8 @@ void setup()
     EthernetStart();
 
     SerialIMU->begin(115200);
-    rvc.begin(SerialIMU);
+    imuPortTee.begin(SerialIMU);
+    rvc.begin(&imuPortTee);   // changed: through the tee, so a TM171 on this port is heard too
 
     static elapsedMillis rvcBnoTimer = 0;
     Serial.println("\r\nChecking for serial BNO08x");
@@ -373,7 +376,8 @@ void loop()
     }
 
     //RVC BNO08x
-    if (rvc.read(&bnoData))
+    imuTm171Poll();   // added
+    if (!tm171.used() && rvc.read(&bnoData))
     {
         useBNO08xRVC = true;
         imuSummaryRvc();
@@ -386,7 +390,7 @@ void loop()
     }
 
     //i2c BNO08x
-    if (useBNO08xI2C && i2cBNOTimer > 20)
+    if (useBNO08xI2C && !tm171.used() && i2cBNOTimer > 20)
     {
         i2cBNOTimer = 0;
         readBNO();
