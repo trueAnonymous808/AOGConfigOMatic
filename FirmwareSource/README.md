@@ -120,7 +120,10 @@ auto-baud / port search, no IMU summary, no steer-safety additions). They are na
 | `AIO_v4_OTA` | AgOpenGPS Boards `TeensyModules/AIO v4 Firmware/AIO_v4_Firmware`, commit `c8a3da7` | `All-In-One/AIO v4 (OTA).hex` |
 | `Autosteer_gps_teensy_v2_5_OTA` | AgOpenGPS Boards `TeensyModules/AIO v2.5/Firmware/Autosteer_gps_teensy_v2_5`, commit `c8a3da7` | `All-In-One/AIO v2.5 (OTA).hex` |
 | `AIO_v4_CANBUS_OTA` | AgOpenGPS Boards `CANBUS/CANBUS Firmware/AIO_v4_CANBUS_Firmware`, commit `c8a3da7` | `CANBUS/CANBUS All-In-One (OTA).hex`, and with `isAllInOneBoard` off `CANBUS/CANBUS CommonRail (OTA).hex` |
-| `Keya_OTA` | chriskinal/AOG_Teensy_UM982 `eef5719` (see `SOURCE.txt`) | `Keya/Keya (OTA).hex` |
+| `Keya_OTA` | chriskinal/AOG_Teensy_UM982 `eef5719` (see `SOURCE.txt`), for two antennas only | `Keya/Keya (OTA).hex` |
+
+`Keya (OTA)` passes a position on only together with the heading sentence (`HPR`) of a UM982 with two antennas, as its
+original does. With one antenna use `Keya (OTA & RawGNSS)`.
 
 Each folder is the original, byte for byte, with only these differences:
 

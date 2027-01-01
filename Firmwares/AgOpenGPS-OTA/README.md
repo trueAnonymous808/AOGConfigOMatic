@@ -9,7 +9,11 @@ Nothing else is changed: no raw GNSS, no receiver commands, no receiver search, 
 | `All-In-One/AIO v2.5 (OTA)` | AiO v2.5 boards | AgOpenGPS Boards, AIO v2.5 Firmware |
 | `CANBUS/CANBUS All-In-One (OTA)` | CANBUS steering tractors, AiO board | AgOpenGPS Boards, CANBUS Firmware |
 | `CANBUS/CANBUS CommonRail (OTA)` | CANBUS steering tractors, Tony's (CommonRail) board | AgOpenGPS Boards, CANBUS Firmware (`isAllInOneBoard` off) |
-| `Keya/Keya (OTA)` | Keya steering motor (CAN), AiO board | chriskinal/AOG_Teensy_UM982, Dual-Autoconf-KeyaV2 |
+| `Keya/Keya (OTA)` | Keya steering motor (CAN), AiO board, **two antennas only** (see below) | chriskinal/AOG_Teensy_UM982, Dual-Autoconf-KeyaV2 |
+
+**`Keya (OTA)` needs two antennas:** as its original, it passes a position on only together with the heading sentence
+(`HPR`) of a UM982 with two antennas. With one antenna AgOpenGPS gets no position from it. Use `Keya (OTA & RawGNSS)` from
+[`../AgOpenGPS-OTA-RawGNSS`](../AgOpenGPS-OTA-RawGNSS) then, it works with one antenna and with two.
 
 What is added to each:
 
