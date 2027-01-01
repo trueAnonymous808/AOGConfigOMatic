@@ -1,4 +1,7 @@
 # AOGConfigOMatic
+
+**English** · [Magyar](README.hu.md) · [Русский](README.ru.md)
+
 A helper to easily flash the Teensy and F9P for agOpenGPS
 
 [![Build and release](https://github.com/lansalot/AOGConfigOMatic/actions/workflows/main.yml/badge.svg)](https://github.com/lansalot/AOGConfigOMatic/actions/workflows/main.yml)
