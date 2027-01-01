@@ -66,6 +66,10 @@ The firmware list now displays as a hierarchical tree that mirrors the on-disk f
 3. Rebuild the project - files are automatically copied to output
 4. Click "Refresh" button in the application to rescan
 
+## One's own firmware file
+- "Own .hex file..." takes a file from anywhere on the computer, without copying it
+- A file that is damaged or cut short is refused before anything is written
+
 ## Migration Notes
 - Old `Firmwares.csv` file is no longer used
 - Any downloaded firmwares in the old system will be ignored

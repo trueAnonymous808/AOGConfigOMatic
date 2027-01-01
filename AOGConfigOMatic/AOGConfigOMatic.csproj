@@ -86,6 +86,15 @@
     <Compile Include="UsbSerialPortInfo.cs" />
     <Compile Include="AioPortIdentifier.cs" />
     <Compile Include="AioDeviceHelper.cs" />
+    <Compile Include="Receivers\F9pSetup.cs" />
+    <Compile Include="Receivers\ReceiverPage.cs" />
+    <Compile Include="Receivers\ReceiverSetup.cs" />
+    <Compile Include="Receivers\SerialLink.cs" />
+    <Compile Include="Receivers\Ubx.cs" />
+    <Compile Include="Receivers\Um982Setup.cs" />
+    <Compile Include="Teensy\HexFile.cs" />
+    <Compile Include="AgOpenGPS\AgOpenGpsInstall.cs" />
+    <Compile Include="AgOpenGPS\WindowsStart.cs" />
     <Compile Include="Teensy\TeensyControl.cs">
       <SubType>UserControl</SubType>
     </Compile>

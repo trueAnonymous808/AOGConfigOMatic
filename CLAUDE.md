@@ -10,6 +10,7 @@ AOGConfigOMatic is a Windows Forms application (.NET Framework 4.8) that simplif
 
 ### Core Structure
 - **Main Form**: `frmMain.cs` - Primary UI with tabbed interface
+- **Receivers**: `Receivers/` - what the two receiver pages share: the serial port (`SerialLink.cs`), finding the receiver's speed and waiting for its answers (`ReceiverSetup.cs`), the settings of each (`Um982Setup.cs`, `F9pSetup.cs`) and the page logic that keeps this off the window's thread (`ReceiverPage.cs`)
 - **User Controls**: Modular controls for different device types:
   - `Teensy/TeensyControl.cs` - Teensy microcontroller flashing
   - `UBlox/UBloxControl.cs` - UBlox F9P GPS configuration  
@@ -21,7 +22,7 @@ AOGConfigOMatic is a Windows Forms application (.NET Framework 4.8) that simplif
 - External executable: `ubxfwupdate.exe` for UBlox firmware updates
 
 ### Configuration Files
-- `Firmwares.csv` - List of available firmware with download URLs
+- `Firmwares.csv` - not used any more: the firmwares come with the program in `Firmwares/`
 - `Single.txt`, `DualPosition.txt`, `DualRelPos.txt` - UBlox GPS configurations
 - `ConfigUM982.txt`, `ConfigUM982D.txt`, `ConfigUM982S.txt` - UM982 GPS configurations
 - `UBX113.bin` - UBlox firmware binary
@@ -55,7 +56,8 @@ powershell .\SetVersion.ps1 "1.2.3.4"
 ## Development Workflow
 
 ### Testing
-- No automated test framework - testing is manual with actual hardware
+- `run-tests.ps1` builds the program and runs `AOGConfigOMatic.Tests` (NUnit): simulated UM982 and F9P receivers, the firmware files, installing AgOpenGPS, and that every page opens. No hardware needed. The test project is not in the solution, so the release build leaves it out.
+- What the tests cannot show still needs the actual hardware:
 - Test with physical Teensy and GPS devices connected via USB
 - Verify firmware flashing and GPS configuration functionality
 
@@ -75,12 +77,10 @@ powershell .\SetVersion.ps1 "1.2.3.4"
 ### Device Communication
 - Serial port enumeration and management for GPS devices
 - USB HID communication for Teensy programming via libTeensySharp
-- Firmware downloading and caching from GitHub repositories
 
 ### File Management
-- Runtime firmware downloading and local caching
 - Configuration file deployment with build outputs
-- Support for custom firmware files in application directory
+- Custom firmware files: the "Own .hex file..." button, or dropped anywhere under `Firmwares` beside the program; a damaged file is refused
 
 ### Error Handling
 - Device detection and connection status monitoring  

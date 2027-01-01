@@ -29,7 +29,7 @@
         private void InitializeComponent()
         {
             this.btnConfigUM982 = new System.Windows.Forms.Button();
-            this.txtSerialChatUM982 = new System.Windows.Forms.TextBox();
+            this.txtSerialChatUM982 = new System.Windows.Forms.RichTextBox();
             this.btnConnectUM982 = new System.Windows.Forms.Button();
             this.lbCOMPortsUM982 = new System.Windows.Forms.ListBox();
             this.btnURefreshUM982 = new System.Windows.Forms.Button();
@@ -37,6 +37,7 @@
             this.btnUMDual = new System.Windows.Forms.RadioButton();
             this.btnUMSingle = new System.Windows.Forms.RadioButton();
             this.txtUM982Status = new System.Windows.Forms.TextBox();
+            this.chkShowMessagesUM982 = new System.Windows.Forms.CheckBox();
             this.panel1.SuspendLayout();
             this.SuspendLayout();
             // 
@@ -57,9 +58,9 @@
             this.txtSerialChatUM982.Font = new System.Drawing.Font("Microsoft Sans Serif", 10F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.txtSerialChatUM982.Location = new System.Drawing.Point(14, 188);
             this.txtSerialChatUM982.Margin = new System.Windows.Forms.Padding(2, 2, 2, 2);
-            this.txtSerialChatUM982.Multiline = true;
+            this.txtSerialChatUM982.ReadOnly = true;
             this.txtSerialChatUM982.Name = "txtSerialChatUM982";
-            this.txtSerialChatUM982.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
+            this.txtSerialChatUM982.ScrollBars = System.Windows.Forms.RichTextBoxScrollBars.Vertical;
             this.txtSerialChatUM982.Size = new System.Drawing.Size(692, 346);
             this.txtSerialChatUM982.TabIndex = 10;
             // 
@@ -139,14 +140,27 @@
             // 
             this.txtUM982Status.Location = new System.Drawing.Point(361, 113);
             this.txtUM982Status.Multiline = true;
+            this.txtUM982Status.ReadOnly = true;
+            this.txtUM982Status.Font = new System.Drawing.Font("Microsoft Sans Serif", 11F);
             this.txtUM982Status.Name = "txtUM982Status";
-            this.txtUM982Status.Size = new System.Drawing.Size(344, 75);
+            this.txtUM982Status.Size = new System.Drawing.Size(344, 68);
             this.txtUM982Status.TabIndex = 16;
+            // 
+            // chkShowMessagesUM982
+            // 
+            this.chkShowMessagesUM982.AutoSize = true;
+            this.chkShowMessagesUM982.Font = new System.Drawing.Font("Microsoft Sans Serif", 10F);
+            this.chkShowMessagesUM982.Location = new System.Drawing.Point(213, 158);
+            this.chkShowMessagesUM982.Name = "chkShowMessagesUM982";
+            this.chkShowMessagesUM982.TabIndex = 20;
+            this.chkShowMessagesUM982.Text = "Show messages";
+            this.chkShowMessagesUM982.UseVisualStyleBackColor = true;
             // 
             // UM982Control
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+            this.Controls.Add(this.chkShowMessagesUM982);
             this.Controls.Add(this.txtUM982Status);
             this.Controls.Add(this.panel1);
             this.Controls.Add(this.btnConfigUM982);
@@ -167,7 +181,8 @@
         #endregion
 
         private System.Windows.Forms.Button btnConfigUM982;
-        private System.Windows.Forms.TextBox txtSerialChatUM982;
+        private System.Windows.Forms.RichTextBox txtSerialChatUM982;
+        private System.Windows.Forms.CheckBox chkShowMessagesUM982;
         private System.Windows.Forms.Button btnConnectUM982;
         private System.Windows.Forms.ListBox lbCOMPortsUM982;
         private System.Windows.Forms.Button btnURefreshUM982;

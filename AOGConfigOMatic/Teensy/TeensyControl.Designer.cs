@@ -34,6 +34,7 @@
             this.txtMessages = new System.Windows.Forms.TextBox();
             this.btnRefreshTeensy = new System.Windows.Forms.Button();
             this.btnProgram = new System.Windows.Forms.Button();
+            this.btnOwnFile = new System.Windows.Forms.Button();
             this.label2 = new System.Windows.Forms.Label();
             this.label1 = new System.Windows.Forms.Label();
             this.tvFirmware = new System.Windows.Forms.TreeView();
@@ -92,6 +93,17 @@
             this.btnRefreshTeensy.UseVisualStyleBackColor = true;
             this.btnRefreshTeensy.Click += new System.EventHandler(this.btnRefreshTeensy_Click);
             // 
+            // btnOwnFile
+            // 
+            this.btnOwnFile.Font = new System.Drawing.Font("Microsoft Sans Serif", 14F);
+            this.btnOwnFile.Location = new System.Drawing.Point(430, 15);
+            this.btnOwnFile.Name = "btnOwnFile";
+            this.btnOwnFile.Size = new System.Drawing.Size(160, 42);
+            this.btnOwnFile.TabIndex = 21;
+            this.btnOwnFile.Text = "Own .hex file...";
+            this.btnOwnFile.UseVisualStyleBackColor = true;
+            this.btnOwnFile.Click += new System.EventHandler(this.btnOwnFile_Click);
+            // 
             // btnProgram
             // 
             this.btnProgram.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
@@ -139,6 +151,7 @@
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+            this.Controls.Add(this.btnOwnFile);
             this.Controls.Add(this.lbTeensies);
             this.Controls.Add(this.pbProgram);
             this.Controls.Add(this.lblMessages);
@@ -164,6 +177,7 @@
         private System.Windows.Forms.TextBox txtMessages;
         private System.Windows.Forms.Button btnRefreshTeensy;
         private System.Windows.Forms.Button btnProgram;
+        private System.Windows.Forms.Button btnOwnFile;
         private System.Windows.Forms.Label label2;
         private System.Windows.Forms.Label label1;
         private System.Windows.Forms.TreeView tvFirmware;

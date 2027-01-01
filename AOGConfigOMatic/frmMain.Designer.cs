@@ -70,7 +70,7 @@ namespace AOGConfigOMatic
             this.tbPages.Controls.Add(this.tabOtaFirmware);
             this.tbPages.Controls.Add(this.tabUM982);
             this.tbPages.Controls.Add(this.tabAgOpenGPS);
-            this.tbPages.Font = new System.Drawing.Font("Microsoft Sans Serif", 18F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.tbPages.Font = new System.Drawing.Font("Microsoft Sans Serif", 16F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.tbPages.Location = new System.Drawing.Point(10, 11);
             this.tbPages.Name = "tbPages";
             this.tbPages.SelectedIndex = 0;

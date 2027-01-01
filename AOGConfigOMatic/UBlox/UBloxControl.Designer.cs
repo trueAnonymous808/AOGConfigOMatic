@@ -44,7 +44,7 @@
             this.lbCOMPorts = new System.Windows.Forms.ListBox();
             this.btnURefresh = new System.Windows.Forms.Button();
             this.lblUblox = new System.Windows.Forms.Label();
-            this.tmrMessages = new System.Windows.Forms.Timer(this.components);
+            this.chkShowMessages = new System.Windows.Forms.CheckBox();
             this.pblF9PConfig.SuspendLayout();
             this.SuspendLayout();
             // 
@@ -78,7 +78,6 @@
             this.rbDualRelPos.TabIndex = 2;
             this.rbDualRelPos.Text = "Dual - Left - RelPos";
             this.rbDualRelPos.UseVisualStyleBackColor = true;
-            this.rbDualRelPos.CheckedChanged += new System.EventHandler(this.rbDualRelPos_CheckedChanged);
             // 
             // rbDualLocation
             // 
@@ -91,7 +90,6 @@
             this.rbDualLocation.TabIndex = 1;
             this.rbDualLocation.Text = "Dual - Right - Position";
             this.rbDualLocation.UseVisualStyleBackColor = true;
-            this.rbDualLocation.CheckedChanged += new System.EventHandler(this.rbDualLocation_CheckedChanged);
             // 
             // rbSingleF9P
             // 
@@ -106,7 +104,6 @@
             this.rbSingleF9P.TabStop = true;
             this.rbSingleF9P.Text = "Single";
             this.rbSingleF9P.UseVisualStyleBackColor = true;
-            this.rbSingleF9P.CheckedChanged += new System.EventHandler(this.rbSingleF9P_CheckedChanged);
             // 
             // lblFirmwareWarning
             // 
@@ -218,15 +215,23 @@
             this.lblUblox.TabIndex = 0;
             this.lblUblox.Text = "U-Blox Configuration";
             // 
-            // tmrMessages
             // 
-            this.tmrMessages.Interval = 3000;
-            this.tmrMessages.Tick += new System.EventHandler(this.tmrMessages_Tick);
+            // 
+            // chkShowMessages
+            // 
+            this.chkShowMessages.AutoSize = true;
+            this.chkShowMessages.Font = new System.Drawing.Font("Microsoft Sans Serif", 10F);
+            this.chkShowMessages.Location = new System.Drawing.Point(138, 141);
+            this.chkShowMessages.Name = "chkShowMessages";
+            this.chkShowMessages.TabIndex = 20;
+            this.chkShowMessages.Text = "Show messages";
+            this.chkShowMessages.UseVisualStyleBackColor = true;
             // 
             // UBloxControl
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(8F, 16F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+            this.Controls.Add(this.chkShowMessages);
             this.Controls.Add(this.pbConfiguration);
             this.Controls.Add(this.pblF9PConfig);
             this.Controls.Add(this.lblFirmwareWarning);
@@ -267,6 +272,6 @@
         private System.Windows.Forms.ListBox lbCOMPorts;
         private System.Windows.Forms.Button btnURefresh;
         private System.Windows.Forms.Label lblUblox;
-        private System.Windows.Forms.Timer tmrMessages;
+        private System.Windows.Forms.CheckBox chkShowMessages;
     }
 }

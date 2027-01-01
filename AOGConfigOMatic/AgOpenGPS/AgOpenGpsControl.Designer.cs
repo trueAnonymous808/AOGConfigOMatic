@@ -36,6 +36,7 @@ namespace AOGConfigOMatic.AgOpenGPS
             this.colSize = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.panelReleaseControls = new System.Windows.Forms.Panel();
             this.btnCheckLatest = new System.Windows.Forms.Button();
+            this.cboSource = new System.Windows.Forms.ComboBox();
             this.btnRefresh = new System.Windows.Forms.Button();
             this.chkIncludePreReleases = new System.Windows.Forms.CheckBox();
             this.groupBoxActions = new System.Windows.Forms.GroupBox();
@@ -138,6 +139,7 @@ namespace AOGConfigOMatic.AgOpenGPS
             // 
             this.panelReleaseControls.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
+            this.panelReleaseControls.Controls.Add(this.cboSource);
             this.panelReleaseControls.Controls.Add(this.btnCheckLatest);
             this.panelReleaseControls.Controls.Add(this.btnRefresh);
             this.panelReleaseControls.Controls.Add(this.chkIncludePreReleases);
@@ -147,6 +149,18 @@ namespace AOGConfigOMatic.AgOpenGPS
             this.panelReleaseControls.Size = new System.Drawing.Size(1043, 31);
             this.panelReleaseControls.TabIndex = 0;
             // 
+            // cboSource
+            // 
+            this.cboSource.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cboSource.Items.AddRange(new object[] {
+            "AgOpenGPS with network update and RawGNSS (trueAnonymous808)",
+            "Original AgOpenGPS (AgOpenGPS-Official)"});
+            this.cboSource.Location = new System.Drawing.Point(200, 3);
+            this.cboSource.Name = "cboSource";
+            this.cboSource.Size = new System.Drawing.Size(560, 24);
+            this.cboSource.TabIndex = 4;
+            this.cboSource.SelectedIndexChanged += new System.EventHandler(this.cboSource_SelectedIndexChanged);
+            // 
             // btnCheckLatest
             // 
             this.btnCheckLatest.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
@@ -155,7 +169,7 @@ namespace AOGConfigOMatic.AgOpenGPS
             this.btnCheckLatest.Name = "btnCheckLatest";
             this.btnCheckLatest.Size = new System.Drawing.Size(113, 28);
             this.btnCheckLatest.TabIndex = 2;
-            this.btnCheckLatest.Text = "Check Latest";
+            this.btnCheckLatest.Text = "Web page";
             this.btnCheckLatest.UseVisualStyleBackColor = true;
             this.btnCheckLatest.Click += new System.EventHandler(this.btnCheckLatest_Click);
             // 
@@ -205,7 +219,7 @@ namespace AOGConfigOMatic.AgOpenGPS
             this.btnDownloadZip.Name = "btnDownloadZip";
             this.btnDownloadZip.Size = new System.Drawing.Size(160, 28);
             this.btnDownloadZip.TabIndex = 1;
-            this.btnDownloadZip.Text = "Download Zip";
+            this.btnDownloadZip.Text = "Download and install";
             this.btnDownloadZip.UseVisualStyleBackColor = true;
             this.btnDownloadZip.Click += new System.EventHandler(this.btnDownloadZip_Click);
             // 
@@ -311,7 +325,7 @@ namespace AOGConfigOMatic.AgOpenGPS
             // 
             // btnOpenInstallFolder
             // 
-            this.btnOpenInstallFolder.Location = new System.Drawing.Point(207, 80);
+            this.btnOpenInstallFolder.Location = new System.Drawing.Point(215, 80);
             this.btnOpenInstallFolder.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
             this.btnOpenInstallFolder.Name = "btnOpenInstallFolder";
             this.btnOpenInstallFolder.Size = new System.Drawing.Size(160, 28);
@@ -326,7 +340,7 @@ namespace AOGConfigOMatic.AgOpenGPS
             this.btnLaunchAgOpenGPS.Location = new System.Drawing.Point(20, 80);
             this.btnLaunchAgOpenGPS.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
             this.btnLaunchAgOpenGPS.Name = "btnLaunchAgOpenGPS";
-            this.btnLaunchAgOpenGPS.Size = new System.Drawing.Size(160, 28);
+            this.btnLaunchAgOpenGPS.Size = new System.Drawing.Size(180, 28);
             this.btnLaunchAgOpenGPS.TabIndex = 2;
             this.btnLaunchAgOpenGPS.Text = "Launch AgOpenGPS";
             this.btnLaunchAgOpenGPS.UseVisualStyleBackColor = true;
@@ -408,6 +422,7 @@ namespace AOGConfigOMatic.AgOpenGPS
         private System.Windows.Forms.DataGridView dataGridViewReleases;
         private System.Windows.Forms.Panel panelReleaseControls;
         private System.Windows.Forms.Button btnCheckLatest;
+        private System.Windows.Forms.ComboBox cboSource;
         private System.Windows.Forms.Button btnRefresh;
         private System.Windows.Forms.CheckBox chkIncludePreReleases;
         private System.Windows.Forms.GroupBox groupBoxActions;

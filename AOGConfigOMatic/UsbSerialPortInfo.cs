@@ -155,7 +155,8 @@ namespace AOGConfigOMatic
                 }
             }
             
-            return result.OrderBy(p => p.PortName).ToList();
+            // COM3 before COM10
+            return result.OrderBy(p => p.PortName.Length).ThenBy(p => p.PortName).ToList();
         }
         
         public static List<UsbSerialPortInfo> GetAioGpsConfiguratorPorts()

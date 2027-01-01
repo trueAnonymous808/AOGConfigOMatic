@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -18,6 +17,16 @@ namespace AOGConfigOMatic.AgOpenGPS
         private readonly List<AgOpenGpsRelease> _releases = new List<AgOpenGpsRelease>();
         private string _downloadPath = @"C:\AgOpenGPS";
         private bool _includePreReleases = false;
+        private bool _readingStart = false;
+        private bool _closed = false;
+
+        /// <summary>Where the AgOpenGPS releases come from: the one this program belongs to first.</summary>
+        private static readonly string[] Repositories = { "trueAnonymous808/AgOpenGPS", "AgOpenGPS-Official/AgOpenGPS" };
+
+        private string Repository => Repositories[Math.Max(0, cboSource.SelectedIndex)];
+
+        /// <summary>AgOpenGPS is being installed just now.</summary>
+        public bool IsBusy { get; private set; }
 
         public AgOpenGpsControl()
         {
@@ -36,7 +45,9 @@ namespace AOGConfigOMatic.AgOpenGPS
         {
             try
             {
-                _downloadPath = System.Configuration.ConfigurationManager.AppSettings["AgOpenGPS_DownloadPath"] ?? @"C:\AgOpenGPS";
+                string? last = WindowsStart.InstallFolder;
+                _downloadPath = !string.IsNullOrWhiteSpace(last) ? last!
+                    : System.Configuration.ConfigurationManager.AppSettings["AgOpenGPS_DownloadPath"] ?? @"C:\AgOpenGPS";
                 _includePreReleases = bool.Parse(System.Configuration.ConfigurationManager.AppSettings["AgOpenGPS_IncludePreReleases"] ?? "false");
             }
             catch
@@ -51,9 +62,7 @@ namespace AOGConfigOMatic.AgOpenGPS
         {
             txtDownloadPath.Text = _downloadPath;
             chkIncludePreReleases.Checked = _includePreReleases;
-            
-            // Ensure download directory exists
-            EnsureDownloadDirectoryExists();
+            cboSource.SelectedIndex = 0;
             
             // Update local installation info
             UpdateLocalInstallationInfo();
@@ -101,23 +110,24 @@ namespace AOGConfigOMatic.AgOpenGPS
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Error fetching releases";
-                MessageBox.Show($"Error fetching releases: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                // no internet in the yard is no reason for a window to click away
+                if (_closed) return;
+                lblStatus.Text = $"The list of releases cannot be fetched: {ex.Message}";
             }
             finally
             {
                 btnRefresh.Enabled = true;
                 btnCheckLatest.Enabled = true;
-                progressBar.Visible = false;
+                progressBar.Visible = IsBusy;
             }
         }
 
         private async Task FetchReleasesFromGitHub()
         {
-            const string apiUrl = "https://api.github.com/repos/AgOpenGPS-Official/AgOpenGPS/releases";
+            string apiUrl = $"https://api.github.com/repos/{Repository}/releases";
             
             var response = await _httpClient.GetStringAsync(apiUrl);
-            var allReleases = JsonConvert.DeserializeObject<List<AgOpenGpsRelease>>(response);
+            var allReleases = JsonConvert.DeserializeObject<List<AgOpenGpsRelease>>(response) ?? new List<AgOpenGpsRelease>();
 
             _releases.Clear();
             
@@ -180,7 +190,14 @@ namespace AOGConfigOMatic.AgOpenGPS
         public void Close()
         {
             // Cleanup when form is closing
+            _closed = true;
             _httpClient?.Dispose();
+        }
+
+        private void cboSource_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            // before the page is first shown nothing is fetched
+            if (_releases.Count > 0) _ = RefreshReleases();
         }
 
         // Event handlers
@@ -189,32 +206,15 @@ namespace AOGConfigOMatic.AgOpenGPS
             await RefreshReleases();
         }
 
-        private async void btnCheckLatest_Click(object sender, EventArgs e)
+        private void btnCheckLatest_Click(object sender, EventArgs e)
         {
             try
             {
-                const string latestUrl = "https://api.github.com/repos/AgOpenGPS-Official/AgOpenGPS/releases/latest";
-                var response = await _httpClient.GetStringAsync(latestUrl);
-                var latestRelease = JsonConvert.DeserializeObject<AgOpenGpsRelease>(response);
-                if (latestRelease == null) return;
-                try
-                {
-                    if (!string.IsNullOrEmpty(latestRelease.HTMLUrl))
-                    {
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(latestRelease.HTMLUrl)
-                        {
-                            UseShellExecute = true
-                        });
-                    }
-                }
-                catch (Exception openEx)
-                {
-                    lblStatus.Text = $"Could not open browser: {openEx.Message}";
-                }
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"https://github.com/{Repository}/releases/latest") { UseShellExecute = true });
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error checking latest release: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                lblStatus.Text = $"Could not open browser: {ex.Message}";
             }
         }
 
@@ -239,6 +239,7 @@ namespace AOGConfigOMatic.AgOpenGPS
                 {
                     _downloadPath = folderDialog.SelectedPath;
                     txtDownloadPath.Text = _downloadPath;
+                    WindowsStart.InstallFolder = _downloadPath;
                     UpdateLocalInstallationInfo();
                 }
             }
@@ -253,28 +254,10 @@ namespace AOGConfigOMatic.AgOpenGPS
         {
             try
             {
-                // Search for agopengps.exe recursively in the download path
-                string? agOpenGpsExe = null;
-                
-                if (Directory.Exists(_downloadPath))
+                string? agOpenGpsExe = AgOpenGpsInstall.FindExe(_downloadPath);
+                if (agOpenGpsExe != null)
                 {
-                    try
-                    {
-                        var exeFiles = Directory.GetFiles(_downloadPath, "agopengps.exe", SearchOption.AllDirectories);
-                        if (exeFiles.Length > 0)
-                        {
-                            agOpenGpsExe = exeFiles[0]; // Use the first one found
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore search errors
-                    }
-                }
-                
-                if (!string.IsNullOrEmpty(agOpenGpsExe) && File.Exists(agOpenGpsExe))
-                {
-                    System.Diagnostics.Process.Start(agOpenGpsExe);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(agOpenGpsExe) { WorkingDirectory = Path.GetDirectoryName(agOpenGpsExe) });
                 }
                 else
                 {
@@ -308,26 +291,8 @@ namespace AOGConfigOMatic.AgOpenGPS
 
         private void UpdateLocalInstallationInfo()
         {
-            // Search for agopengps.exe recursively in the download path
-            string? agOpenGpsExe = null;
-            
-            if (Directory.Exists(_downloadPath))
-            {
-                try
-                {
-                    // Search for agopengps.exe in the download directory and subdirectories
-                    var exeFiles = Directory.GetFiles(_downloadPath, "agopengps.exe", SearchOption.AllDirectories);
-                    if (exeFiles.Length > 0)
-                    {
-                        agOpenGpsExe = exeFiles[0]; // Use the first one found
-                    }
-                }
-                catch
-                {
-                    // Ignore search errors
-                }
-            }
-            
+            string? agOpenGpsExe = AgOpenGpsInstall.FindExe(_downloadPath);
+
             if (!string.IsNullOrEmpty(agOpenGpsExe) && File.Exists(agOpenGpsExe))
             {
                 try
@@ -361,104 +326,64 @@ namespace AOGConfigOMatic.AgOpenGPS
 
         private void UpdateStartupCheckboxState()
         {
+            // only shown here: setting the box from the program must not change anything in Windows
+            _readingStart = true;
             try
             {
-                
-                string startupPath = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
-                string shortcutPath = Path.Combine(startupPath, "AgOpenGPS.lnk");
-                if (File.Exists(shortcutPath))
-                {
-                    try
-                    {
-                        File.Delete(shortcutPath);
-                    }
-                    catch (Exception ex)
-                    {
-                        // meh
-                    }
-                }
-                string keyName = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-                string valueName = "AgOpenGPS";
-
-                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyName, false))
-                {
-                    var value = key?.GetValue(valueName);
-                    chkStartWithWindows.Checked = value != null;
-                }
+                chkStartWithWindows.Checked = WindowsStart.IsOn();
             }
             catch
             {
                 // If we can't read registry, assume it's not set
                 chkStartWithWindows.Checked = false;
             }
+            finally
+            {
+                _readingStart = false;
+            }
         }
 
         private void chkStartWithWindows_CheckedChanged(object sender, EventArgs e)
         {
+            if (_readingStart) return;
             try
             {
-                string keyName = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-                string valueName = "AgOpenGPS";
-                
-                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyName, true))
+                if (chkStartWithWindows.Checked)
                 {
-                    if (chkStartWithWindows.Checked)
+                    string? agOpenGpsExe = AgOpenGpsInstall.FindExe(_downloadPath);
+                    if (agOpenGpsExe == null)
                     {
-                        // Find AgOpenGPS executable to add to startup
-                        string? agOpenGpsExe = null;
-                        if (Directory.Exists(_downloadPath))
-                        {
-                            var exeFiles = Directory.GetFiles(_downloadPath, "agopengps.exe", SearchOption.AllDirectories);
-                            if (exeFiles.Length > 0)
-                            {
-                                agOpenGpsExe = exeFiles[0];
-                            }
-                        }
-                        
-                        if (!string.IsNullOrEmpty(agOpenGpsExe) && File.Exists(agOpenGpsExe))
-                        {
-                            key?.SetValue(valueName, $"\"{agOpenGpsExe}\"");
-                            lblStatus.Text = "AgOpenGPS added to Windows startup";
-                        }
-                        else
-                        {
-                            chkStartWithWindows.Checked = false;
-                        }
+                        lblStatus.Text = "AgOpenGPS is not installed in this folder";
                     }
                     else
                     {
-                        // Remove from startup
-                        key?.DeleteValue(valueName, false);
-                        lblStatus.Text = "AgOpenGPS removed from Windows startup";
+                        WindowsStart.Set(agOpenGpsExe);
+                        lblStatus.Text = "AgOpenGPS added to Windows startup";
                     }
+                }
+                else
+                {
+                    WindowsStart.Set(null);
+                    lblStatus.Text = "AgOpenGPS removed from Windows startup";
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Could not modify startup settings: {ex.Message}", 
+                MessageBox.Show($"Could not modify startup settings: {ex.Message}",
                     "Startup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                // Revert checkbox state if operation failed
-                chkStartWithWindows.Checked = !chkStartWithWindows.Checked;
             }
+            // the box shows what Windows has now, also when it could not be changed
+            UpdateStartupCheckboxState();
         }
 
         private void btnCreateDesktopShortcut_Click(object sender, EventArgs e)
         {
             try
             {
-                // Find AgOpenGPS executable
-                string? agOpenGpsExe = null;
-                if (Directory.Exists(_downloadPath))
+                string? agOpenGpsExe = AgOpenGpsInstall.FindExe(_downloadPath);
+                if (agOpenGpsExe == null)
                 {
-                    var exeFiles = Directory.GetFiles(_downloadPath, "agopengps.exe", SearchOption.AllDirectories);
-                    if (exeFiles.Length > 0)
-                    {
-                        agOpenGpsExe = exeFiles[0];
-                    }
-                }
-                
-                if (string.IsNullOrEmpty(agOpenGpsExe) || !File.Exists(agOpenGpsExe))
-                {
+                    lblStatus.Text = "AgOpenGPS is not installed in this folder";
                     return;
                 }
 
@@ -539,18 +464,21 @@ namespace AOGConfigOMatic.AgOpenGPS
                     return; // Exit if directory creation failed
                 }
 
-                btnDownloadZip.Enabled = false;
+                IsBusy = true;
+                btnDownloadZip.Enabled = btnBrowsePath.Enabled = false;
                 progressBar.Visible = true;
+                progressBar.Value = 0;
                 lblStatus.Text = $"Downloading {targetAsset.Name}...";
 
-                var downloadPath = Path.Combine(_downloadPath, targetAsset.Name);
-                await DownloadFile(targetAsset.DownloadUrl, downloadPath);
+                string downloadPath = Path.Combine(_downloadPath, Path.GetFileName(targetAsset.Name));
+                await DownloadFile(targetAsset.DownloadUrl, downloadPath, targetAsset.Size);
 
                 lblStatus.Text = "Extracting files...";
                 progressBar.Style = ProgressBarStyle.Marquee;
                 
-                // Extract the zip file and handle subfolder structure
-                await ExtractZipFile(downloadPath, _downloadPath, selectedRelease.TagName);
+                string folder = _downloadPath;
+                await Task.Run(() => AgOpenGpsInstall.Install(downloadPath, folder));
+                WindowsStart.InstallFolder = folder;
 
                 lblStatus.Text = "Installation completed!";
                 
@@ -572,18 +500,20 @@ namespace AOGConfigOMatic.AgOpenGPS
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Download failed";
-                MessageBox.Show($"Download failed: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (_closed) return;
+                lblStatus.Text = "Not installed";
+                MessageBox.Show($"AgOpenGPS was not installed: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
-                btnDownloadZip.Enabled = true;
+                IsBusy = false;
+                btnDownloadZip.Enabled = btnBrowsePath.Enabled = true;
                 progressBar.Style = ProgressBarStyle.Blocks;
                 progressBar.Visible = false;
             }
         }
 
-        private async Task DownloadFile(string url, string filePath)
+        private async Task DownloadFile(string url, string filePath, long size)
         {
             using (var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
             {
@@ -608,68 +538,11 @@ namespace AOGConfigOMatic.AgOpenGPS
                             progressBar.Value = Math.Min(percentage, 100);
                         }
                     }
+
+                    // a connection that breaks off may look like the end of the file
+                    if (size > 0 && totalBytesRead != size) throw new IOException("the download broke off, try again");
                 }
             }
-        }
-
-        private async Task ExtractZipFile(string zipFilePath, string extractToPath, string versionTag)
-        {
-            await Task.Run(() =>
-            {
-                using (var archive = ZipFile.OpenRead(zipFilePath))
-                {
-                    // Check if there's a common root folder in the zip
-                    var rootFolders = archive.Entries
-                        .Where(e => !string.IsNullOrEmpty(e.FullName) && e.FullName.Contains("/"))
-                        .Select(e => e.FullName.Split('/')[0])
-                        .Distinct()
-                        .ToList();
-
-                    // If there's only one root folder, we'll extract its contents directly to the target
-                    var hasRootFolder = rootFolders.Count == 1 && 
-                                       archive.Entries.All(e => string.IsNullOrEmpty(e.FullName) || 
-                                                               e.FullName.StartsWith(rootFolders[0] + "/") || 
-                                                               e.FullName == rootFolders[0]);
-
-                    foreach (var entry in archive.Entries)
-                    {
-                        if (string.IsNullOrEmpty(entry.FullName)) continue;
-
-                        string relativePath;
-                        
-                        if (hasRootFolder && entry.FullName.StartsWith(rootFolders[0] + "/"))
-                        {
-                            // Remove the root folder from the path
-                            relativePath = entry.FullName.Substring(rootFolders[0].Length + 1);
-                        }
-                        else if (hasRootFolder && entry.FullName == rootFolders[0])
-                        {
-                            // Skip the root folder entry itself
-                            continue;
-                        }
-                        else
-                        {
-                            relativePath = entry.FullName;
-                        }
-
-                        if (string.IsNullOrEmpty(relativePath)) continue;
-
-                        var destinationPath = Path.Combine(extractToPath, relativePath);
-                        var destinationDir = Path.GetDirectoryName(destinationPath);
-
-                        if (!string.IsNullOrEmpty(destinationDir) && !Directory.Exists(destinationDir))
-                        {
-                            Directory.CreateDirectory(destinationDir);
-                        }
-
-                        // Only extract files, not directories
-                        if (!entry.FullName.EndsWith("/") && !string.IsNullOrEmpty(entry.Name))
-                        {
-                            entry.ExtractToFile(destinationPath, overwrite: true);
-                        }
-                    }
-                }
-            });
         }
     }
 
